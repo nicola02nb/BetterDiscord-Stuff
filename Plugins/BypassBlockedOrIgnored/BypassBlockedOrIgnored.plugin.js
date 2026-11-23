@@ -1,7 +1,7 @@
 /**
  * @name BypassBlockedOrIgnored
  * @description Bypass the blocked or ignored user modal if is present in voice channels
- * @version 1.0.12
+ * @version 1.0.13
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -26,10 +26,10 @@ function getSetting(key) {
 }
 
 const { Webpack, Patcher, UI, Data } = BdApi;
-const { Filters } = Webpack;
+const { Stores } = Webpack;
+const { RelationshipStore } = Stores;
 
-const [ RelationshipStore, handleVoice, { getBlockedUsersForVoiceChannel, getIgnoredUsersForVoiceChannel }, handleBoIJoined ] = Webpack.getBulk(
-    { filter: Filters.byStoreName("RelationshipStore") },
+const [handleVoice, { getBlockedUsersForVoiceChannel, getIgnoredUsersForVoiceChannel }, handleBoIJoined] = Webpack.getBulk(
     { filter: m => m.handleVoiceConnect },
     { filter: m => m.getBlockedUsersForVoiceChannel && m.getIgnoredUsersForVoiceChannel },
     { filter: m => m.handleBlockedOrIgnoredUserVoiceChannelJoin }

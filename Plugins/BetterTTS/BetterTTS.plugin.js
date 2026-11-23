@@ -1,7 +1,7 @@
 /**
  * @name BetterTTS
  * @description A plugin that allows you to play a custom TTS when a message is received.
- * @version 2.18.3
+ * @version 2.18.4
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -125,25 +125,24 @@ function getSetting(key) {
 }
 
 const { Webpack, Patcher, React, ContextMenu, Utils, Components, Data, DOM, UI } = BdApi;
-const { Filters } = Webpack;
-const [
-    DiscordModules, ChannelStore, GuildStore, GuildMemberStore, MediaEngineStore, RelationshipStore,
-    RTCConnectionStore, SelectedChannelStore, SelectedGuildStore, UserGuildSettingsStore, UserSettingsProtoStore, UserStore,
-    listenIcon] = Webpack.getBulk(
-        { filter: Filters.byKeys("subscribe", "dispatch"), searchExports: true },
-        { filter: Filters.byStoreName('ChannelStore') },
-        { filter: Filters.byStoreName('GuildStore') },
-        { filter: Filters.byStoreName('GuildMemberStore') },
-        { filter: Filters.byStoreName('MediaEngineStore') },
-        { filter: Filters.byStoreName('RelationshipStore') },
-        { filter: Filters.byStoreName('RTCConnectionStore') },
-        { filter: Filters.byStoreName('SelectedChannelStore') },
-        { filter: Filters.byStoreName('SelectedGuildStore') },
-        { filter: Filters.byStoreName('UserGuildSettingsStore') },
-        { filter: Filters.byStoreName('UserSettingsProtoStore') },
-        { filter: Filters.byStoreName('UserStore') },
-        { filter: Filters.byStrings("evenodd", "M12 22a10 10 0 1"), searchExports: true }
-    );
+const { Filters, Stores } = Webpack;
+const {
+    ChannelStore,
+    GuildStore,
+    GuildMemberStore,
+    MediaEngineStore,
+    RelationshipStore,
+    RTCConnectionStore,
+    SelectedChannelStore,
+    SelectedGuildStore,
+    UserGuildSettingsStore,
+    UserSettingsProtoStore,
+    UserStore
+} = Stores;
+const [DiscordModules, listenIcon] = Webpack.getBulk(
+    { filter: Filters.byKeys("subscribe", "dispatch"), searchExports: true },
+    { filter: Filters.byStrings("evenodd", "M12 22a10 10 0 1"), searchExports: true }
+);
 
 const speakMessage = [...Webpack.getWithKey(Webpack.Filters.byStrings("speechSynthesis.speak"))];
 const cancelSpeak = [...Webpack.getWithKey(Webpack.Filters.byStrings("speechSynthesis.cancel"))];

@@ -1,7 +1,7 @@
 /**
  * @name NoSpotifyPause
  * @description Prevents Discord from pausing your Spotify when streaming or gaming.
- * @version 1.0.2
+ * @version 1.0.3
  * @author nicola02nb bep
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -17,8 +17,8 @@ const config = {
 };
 
 const { Webpack, Patcher, Data, UI } = BdApi;
-
-const SpotifyStore = Webpack.getStore("SpotifyStore");
+const { Stores } = Webpack;
+const { SpotifyStore } = Stores;
 
 const [SpotifyModule, PauseFunction] = [...Webpack.getWithKey(Webpack.Filters.byStrings("PLAYER_PAUSE"))];
 
