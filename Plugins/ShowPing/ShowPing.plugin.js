@@ -1,7 +1,7 @@
 /**
  * @name ShowPing
  * @description Displays your live ping
- * @version 2.6.13
+ * @version 2.6.15
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -9,6 +9,7 @@
 */
 const config = {
     changelog: [
+        { title: "Bug Fixes", type: "fixed", items: ["Fixed a crash that prevented ping from appearing.", "Fixed ping updates leaving extra listeners running.", "Fixed an error caused by missing Discord text styles."] },
         //{ title: "New Features", type: "added", items: [""] },
         //{ title: "Bug Fix", type: "fixed", items: [""] },
         //{ title: "Improvements", type: "improved", items: [""] },
@@ -28,17 +29,17 @@ function getSetting(key) {
     return config.settings.reduce((found, setting) => found ? found : (setting.id === key ? setting : setting.settings?.find(s => s.id === key)), undefined)
 }
 
-const { Webpack, React, Data, DOM, Patcher, UI, Utils } = BdApi;
-const { Filters } = Webpack;
-const [DiscordModules, RTCConnectionStore, { labelWrapper, rtcConnectionStatusConnected }, { voiceButtonsContainer }, labelClasses, textMdMedium, ConnectionStatus] =
+const { Webpack, React, ReactDOM, Data, DOM, Patcher, UI, Utils } = BdApi;
+const { Filters, Stores } = Webpack;
+const { RTCConnectionStore } = Stores;
+const [DiscordModules, { labelWrapper, rtcConnectionStatusConnected }, { voiceButtonsContainer }, textStyles, ConnectionStatus, labelClasses] =
     Webpack.getBulk(
         { filter: Filters.byKeys("subscribe", "dispatch"), searchExports: true },
-        { filter: Filters.byStoreName("RTCConnectionStore") },
         { filter: Filters.byKeys("labelWrapper", "rtcConnectionStatusConnected") },
         { filter: Filters.byKeys("voiceButtonsContainer") },
-        { filter: Filters.byKeys("hovered", "default") },
-        { filter: (m => m["text-md/medium"] && !m.avatar && !m.active && !m.h1) },
-        { filter: Filters.bySource("hasVideo", "hasConnectedChannel", "textVariant") }
+        { filter: m => typeof m?.["text-md/medium"] === "string" || typeof m?.["body-md/medium"] === "string", searchExports: true },
+        { filter: Filters.bySource("hasVideo", "hasConnectedChannel", "textVariant") },
+        { filter: Filters.byKeys("hovered", "default"), searchExports: true }
     );
 module.exports = class ShowPing {
     constructor(meta) {
@@ -59,7 +60,7 @@ module.exports = class ShowPing {
         this.pingElement = null;
         this.pingObserver = null;
 
-        this.updatePing = null;
+        this.pingListeners = new Set();
     }
 
     initSettings(settings = config.settings) {
@@ -103,43 +104,32 @@ module.exports = class ShowPing {
         this.showChangelog();
 
         DOM.addStyle(this.meta.name, `
-            .${rtcConnectionStatusConnected.split(" ")[0]} .${labelClasses["default"]} {display: flex; !important; }
+            .${rtcConnectionStatusConnected.split(" ")[0]} .${labelClasses.default} {display: flex !important; min-width: 0;}
             .${voiceButtonsContainer} {margin-left: 2px !important;}
             .${labelWrapper} > button {width: 100%; display: inline;}
-            .${labelClasses["default"]} > div {text-overflow: ellipsis; overflow: hidden;}
-            .${labelClasses["hover"]} > div {text-overflow: ellipsis; overflow: hidden;}
-            .pingDisplay {min-width: min-content;}`);
+            .${labelClasses.default} > div, .${labelClasses.hovered} > div {text-overflow: ellipsis; overflow: hidden; min-width: 0;}
+            .pingDisplay {min-width: min-content; flex-shrink: 0;}`);
 
         Patcher.after(this.meta.name, ConnectionStatus, "A", (_, args, ret) => {
             try {
-                const parentLabel = Utils.findInTree(ret, m => m?.type?.displayName?.indexOf("rtcConnectionStatus__") !== -1, { walkable: ["props", "children"] });
-                const renderFunc = parentLabel?.props?.children?.[0]?.props?.children?.props?.children;
-                
-                if (typeof renderFunc === "function") {
-                    parentLabel.props.children[0].props.children.props.children = (e) => {
-                        try {
-                            const element = renderFunc(e);
-                            const children = element?.props?.children?.[1]?.props?.children?.[0]?.props?.children;
-                            
-                            if (Array.isArray(element?.props?.children) && typeof children?.type === "function") {
-                                const originalType = children.type;
-                                children.type = (props) => {
-                                    const rendered = originalType(props);
-                                    rendered.props.children = [rendered.props.children, React.createElement(this.PingElement)];
-                                    return rendered;
-                                };
-                            }
-                            return element;
-                        } catch (err) {
-                            console.error(`[${this.meta.name}] Error in inner patch`, err);
-                            return renderFunc(e);
-                        }
-                    };
-                }
+                const parentLabel = Utils.findInTree(ret,
+                    m => typeof m?.props?.children?.[0]?.props?.children?.props?.children === "function",
+                    { walkable: ["props", "children"] });
+                if (!parentLabel) return ret;
+                const firstChild = parentLabel.props.children[0];
+                const tooltip = firstChild.props.children;
+                const renderLabel = tooltip.props.children;
+                const patchedTooltip = React.cloneElement(tooltip, {
+                    children: props => this.addPingToLabel(renderLabel(props))
+                });
+                const patchedChild = React.cloneElement(firstChild, {}, patchedTooltip);
+                const patchedLabel = React.cloneElement(parentLabel, {},
+                    [patchedChild, ...parentLabel.props.children.slice(1)]);
+                return this.replaceElement(ret, parentLabel, patchedLabel);
             } catch (err) {
                 console.error(`[${this.meta.name}] Error in patch ConnectionStatus`, err);
+                return ret;
             }
-            return ret;
         });
 
         if (this.settings.hideKrispButton) {
@@ -149,25 +139,67 @@ module.exports = class ShowPing {
 
     stop() {
         Patcher.unpatchAll(this.meta.name);
-        DiscordModules.unsubscribe("RTC_CONNECTION_PING", this.handlePing);
+        for (const listener of this.pingListeners) DiscordModules.unsubscribe("RTC_CONNECTION_PING", listener);
+        this.pingListeners.clear();
         this.displayKrispButton(true);
         DOM.removeStyle(this.meta.name);
     }
 
-    PingElement() {
-        const [ping, setPing] = React.useState(RTCConnectionStore.getLastPing());
-
-        const updatePing = (_) => {
-            setPing(RTCConnectionStore.getLastPing());
-        };
-
-        DiscordModules.subscribe("RTC_CONNECTION_PING", updatePing);
-
-        return React.createElement("div", {
-            className: `${textMdMedium["text-md/medium"]} pingDisplay`,
-            children: "\u00A0" + (ping !== undefined ? `${ping} ms` : "N/A")
-        });
+    replaceElement(tree, target, replacement) {
+        if (tree === target) return replacement;
+        if (Array.isArray(tree)) {
+            const children = tree.map(child => this.replaceElement(child, target, replacement));
+            return children.some((child, i) => child !== tree[i]) ? children : tree;
+        }
+        if (!React.isValidElement(tree)) return tree;
+        const children = this.replaceElement(tree.props.children, target, replacement);
+        return children === tree.props.children ? tree : React.cloneElement(tree, {}, children);
     }
+
+    addPingToLabel(element) {
+        const content = element?.props?.children?.[1];
+        const label = content?.props?.children?.[0];
+        const text = label?.props?.children;
+        if (!React.isValidElement(text)) return element;
+        // React renders Discord's original component; mount the ping in its
+        // existing status row after that component has created the native DOM.
+        const patchedLabel = React.cloneElement(label, {},
+            React.createElement(this.ConnectionLabel, { children: text }));
+        return this.replaceElement(element, label, patchedLabel);
+    }
+
+    ConnectionLabel = ({ children }) => {
+        const anchor = React.useRef(null);
+        const [target, setTarget] = React.useState(null);
+        React.useLayoutEffect(() => {
+            const status = anchor.current?.parentElement?.querySelector(`.${rtcConnectionStatusConnected.split(" ")[0]}`);
+            setTarget(status?.querySelector(`.${labelClasses.default}`) ?? null);
+        }, [children]);
+        return React.createElement(React.Fragment, null,
+            children,
+            React.createElement("span", { hidden: true, ref: anchor }),
+            target ? ReactDOM.createPortal(React.createElement(this.PingElement), target) : null);
+    };
+
+    PingElement = () => {
+        const [ping, setPing] = React.useState(() => RTCConnectionStore.getLastPing());
+        React.useEffect(() => {
+            const updatePing = () => setPing(RTCConnectionStore.getLastPing());
+            this.pingListeners.add(updatePing);
+            DiscordModules.subscribe("RTC_CONNECTION_PING", updatePing);
+            updatePing();
+            return () => {
+                if (this.pingListeners.delete(updatePing)) DiscordModules.unsubscribe("RTC_CONNECTION_PING", updatePing);
+            };
+        }, []);
+
+        const textClass = textStyles?.["text-md/medium"] ?? textStyles?.["body-md/medium"];
+        return React.createElement("div", {
+            className: [textClass, "pingDisplay"].filter(Boolean).join(" "),
+            style:{ paddingTop: 'var(--space-4)' },
+            children: "\u00A0" + (ping != null ? `${ping} ms` : "N/A")
+        });
+    };
 
     displayKrispButton(show) {
         if (show) {
