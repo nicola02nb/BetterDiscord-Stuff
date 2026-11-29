@@ -1,7 +1,7 @@
 /**
  * @name ShortcutScreenshareScreen
  * @description Screenshare screen from keyboard shortcut when no game is running
- * @version 2.0.2
+ * @version 2.0.3
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -50,19 +50,14 @@ function getSetting(key) {
 }
 
 const { Webpack, UI, Data, React, Components, DOM } = BdApi;
+const { Filters, Stores } = Webpack;
+const { ApplicationStreamingStore, StreamRTCConnectionStore, MediaEngineStore, RunningGameStore, RTCConnectionStore } = Stores;
 const { Button, Flex, Text, Tooltip } = Components;
-const { Filters } = Webpack;
 
-const [ApplicationStreamingStore, StreamRTCConnectionStore, MediaEngineStore, RunningGameStore, RTCConnectionStore,
-    dispatchStreamStart, dispatchStreamStop] = Webpack.getBulk(
-        { filter: Filters.byStoreName("ApplicationStreamingStore") },
-        { filter: Filters.byStoreName("StreamRTCConnectionStore") },
-        { filter: Filters.byStoreName("MediaEngineStore") },
-        { filter: Filters.byStoreName("RunningGameStore") },
-        { filter: Filters.byStoreName("RTCConnectionStore") },
-        { filter: Filters.byStrings("STREAM_START", "GUILD", "CALL", "OVERLAY"), searchExports: true },
-        { filter: Filters.byStrings("\"STREAM_STOP\""), searchExports: true }
-    );
+const [dispatchStreamStart, dispatchStreamStop] = Webpack.getBulk(
+    { filter: Filters.byStrings("STREAM_START", "GUILD", "CALL", "OVERLAY"), searchExports: true },
+    { filter: Filters.byStrings("\"STREAM_STOP\""), searchExports: true }
+);
 
 module.exports = class ShortcutScreenshareScreen {
     constructor(meta) {
