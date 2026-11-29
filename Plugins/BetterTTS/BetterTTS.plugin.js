@@ -1,7 +1,7 @@
 /**
  * @name BetterTTS
  * @description A plugin that allows you to play a custom TTS when a message is received.
- * @version 2.18.4
+ * @version 2.18.5
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -9,6 +9,7 @@
 */
 const config = {
     changelog: [
+        { title: "Bug Fixes", type: "fixed", items: ["Fixed errors when reading messages or using Speak Message."] },
         //{ title: "New Features", type: "added", items: [""] },
         //{ title: "Bug Fix", type: "fixed", items: [""] },
         //{ title: "Improvements", type: "improved", items: [""] },
@@ -144,9 +145,8 @@ const [DiscordModules, listenIcon] = Webpack.getBulk(
     { filter: Filters.byStrings("evenodd", "M12 22a10 10 0 1"), searchExports: true }
 );
 
-const speakMessage = [...Webpack.getWithKey(Webpack.Filters.byStrings("speechSynthesis.speak"))];
-const cancelSpeak = [...Webpack.getWithKey(Webpack.Filters.byStrings("speechSynthesis.cancel"))];
-const setTTSType = [...Webpack.getWithKey(Webpack.Filters.byStrings("setTTSType"))];
+const speakMessage = [...(Webpack.getWithKey(Filters.byStrings("speechSynthesis.speak"), { searchExports: true }) ?? [])];
+const cancelSpeak = [...(Webpack.getWithKey(Filters.byStrings("speechSynthesis.cancel"), { searchExports: true }) ?? [])];
 
 module.exports = class BetterTTS {
     constructor(meta) {
@@ -508,23 +508,18 @@ module.exports = class BetterTTS {
 
     // Event handelers
     patchOriginalTTS() {
-        try {
-            Patcher.instead(this.meta.name, speakMessage[0], speakMessage[1], (thisObject, args, originalFunction) => {
-                try {
-                    setTTSType[0][setTTSType[1]]("NEVER"); // Disables the original TTS
-                } catch (e) {
-                    console.error(`[${this.meta.name}] Error in speakMessage patch:`, e);
-                }
-            });
-            Patcher.instead(this.meta.name, cancelSpeak[0], cancelSpeak[1], (thisObject, args, originalFunction) => {
-                try {
-                    return;
-                } catch (e) {
-                    console.error(`[${this.meta.name}] Error in cancelSpeak patch:`, e);
-                }
-            });
-        } catch (err) {
-            console.error(`[${this.meta.name}] Error setting up original TTS patches:`, err);
+        for (const [name, [module, key]] of [["speakMessage", speakMessage], ["cancelSpeak", cancelSpeak]]) {
+            if (!module || typeof module[key] !== "function") {
+                console.warn(`[${this.meta.name}] Could not find Discord's ${name} function; skipping its patch.`);
+                continue;
+            }
+            try {
+                // BetterTTS handles speech through its own queue. Suppress Discord's
+                // handlers without changing the user's TTS notification settings.
+                Patcher.instead(this.meta.name, module, key, () => undefined);
+            } catch (err) {
+                console.error(`[${this.meta.name}] Error setting up ${name} patch:`, err);
+            }
         }
     }
 
