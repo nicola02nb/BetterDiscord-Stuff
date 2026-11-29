@@ -1,7 +1,7 @@
 /**
  * @name CompleteDiscordQuest
  * @description A plugin that completes you multiple discord quests in background simultaneously.
- * @version 1.7.14
+ * @version 1.7.16
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -13,6 +13,12 @@
 
 const config = {
     changelog: [
+        { title: "Bug Fixes", type: "fixed", items: [
+            "Fixed quests not starting when the plugin is enabled.",
+            "Fixed missing badges next to Quests in Direct Messages.",
+            "Quests now stop properly when you disable the plugin.",
+            "Fixed quest filters and quests getting stuck in the queue."
+        ] },
         //{ title: "New Features", type: "added", items: ["."] },
         //{ title: "Bug Fix", type: "fixed", items: [""] },
         //{ title: "Improvements", type: "improved", items: [""] },
@@ -40,12 +46,6 @@ const config = {
                 { type: "switch", id: "farmFractionalPremium", name: "Fractional Premium", note: "Whether to farm fractional premium automatically.", value: true },
             ]
         },
-        { type: "dropdown", id: "questMenuFilter", name: "Quest Menu Filter", note: "The filter to use in the quest menu.", value: "recently_enrolled", options: [
-            { label: "Suggested", value: "suggested" },
-            { label: "Most Recent", value: "most_recent" },
-            { label: "Expiring Soon", value: "expiring_soon" },
-            { label: "Started", value: "recently_enrolled" },
-        ]},
     ]
 };
 function getSetting(key) {
@@ -54,43 +54,26 @@ function getSetting(key) {
 
 const fs = require("fs");
 const path = require("path");
-const { Webpack, Data, UI, Patcher, DOM, React, Components, Utils, Plugins, Net, Logger } = BdApi;
-const { Filters } = Webpack;
-const [DiscordModules, ApplicationStreamingStore, RunningGameStore, QuestsStore,
-    ChannelStore, GuildChannelStore, RestApi, QuestApplyAction, QuestLocationMap,
-    QuestIcon, navigateToQuestHomeObj, CountBadge] = Webpack.getBulk(
-        { filter: Filters.byKeys("subscribe", "dispatch"), searchExports: true },
-        { filter: Filters.byStoreName("ApplicationStreamingStore") },
-        { filter: Filters.byStoreName("RunningGameStore") },
-        { filter: Filters.byKeys("getQuest") },
-        { filter: Filters.byStoreName("ChannelStore") },
-        { filter: Filters.byStoreName("GuildChannelStore") },
-        { filter: m => typeof m === 'object' && m.del && m.put, searchExports: true },
-        { filter: Filters.byStrings("type:\"QUESTS_ENROLL_BEGIN\""), searchExports: true },
-        { filter: Filters.byKeys("QUEST_HOME_DESKTOP", "11"), searchExports: true },
-        { filter: Filters.bySource("\"M7.5 21.7a8.95") },
-        { filter: Filters.byKeys("navigateToQuestHome") },// TODO fix not working
-        { filter: Filters.byStrings("renderBadgeCount", "disableColor"), searchExports: true },
-        { filter: Filters.byStrings("keyboardShortcut", "positionKey"), searchExports: true },
-        { filter: Filters.bySource("iconClassName:", "children:", "badgePosition:") }
-    );
+const { Webpack, Data, UI, Patcher, DOM, React, Components, Plugins, Net, Logger } = BdApi;
+const { Filters, Stores } = Webpack;
+const { ApplicationStreamingStore, RunningGameStore, ChannelStore, GuildChannelStore } = Stores;
+const [QuestsStore, DiscordModules, RestApi, QuestApplyAction, QuestLocationMap, CountBadge] = Webpack.getBulk(
+    { filter: Filters.byKeys("getQuest"), searchExports: true },
+    { filter: Filters.byKeys("subscribe", "dispatch"), searchExports: true },
+    { filter: m => typeof m === "object" && m !== null && m.del && m.put, searchExports: true },
+    { filter: Filters.byStrings('type:"QUESTS_ENROLL_BEGIN"'), searchExports: true },
+    { filter: Filters.byKeys("QUEST_HOME_DESKTOP", "11"), searchExports: true },
+    { filter: Filters.byStrings("renderBadgeCount", "disableColor"), searchExports: true }
+);
 
-const QuestButtonWithKey = [...Webpack.getWithKey(Filters.byStrings("focusProps:", "interactiveClassName:"))];
-const SortingFilterWithKey = [...Webpack.getWithKey(Filters.byStrings("selectedSortMethod", "onChange", "radioBarClassName"), { searchExports: true })]
+const QuestButtonWithKey = [...(Webpack.getWithKey(Filters.byStrings("focusProps:", "interactiveClassName:"), { searchExports: true }) ?? [])];
+
+const taskSettings = {
+    WATCH_VIDEO: "farmVideos", PLAY_ON_DESKTOP: "farmPlayOnDesktop",
+    STREAM_ON_DESKTOP: "farmStreamOnDesktop", PLAY_ACTIVITY: "farmPlayActivity",
+    WATCH_VIDEO_ON_MOBILE: "farmVideos"
+};
 const { Tooltip, Flex } = Components;
-
-function findFunctionKey(module, matcher) {
-    if (!module || typeof module !== "object") return undefined;
-
-    return Object.keys(module).find(key => {
-        if (typeof module[key] !== "function") return false;
-        try {
-            return matcher(module[key], key);
-        } catch {
-            return false;
-        }
-    });
-}
 
 module.exports = class BasePlugin {
     constructor(meta) {
@@ -112,6 +95,10 @@ module.exports = class BasePlugin {
         this.completingQuests = new Map();
         this.fakeGames = new Map();
         this.fakeApplications = new Map();
+        this.jobs = new Map();
+        this.enrollingQuests = new Set();
+        this.ignoredQuests = new Set();
+        this.running = false;
     }
 
     initSettings(settings = config.settings) {
@@ -141,6 +128,9 @@ module.exports = class BasePlugin {
                         if (value) {
                             this.stopCompletingAll();
                         }
+                        this.updateQuests();
+                        break;
+                    default:
                         this.updateQuests();
                         break;
                 }
@@ -300,11 +290,24 @@ module.exports = class BasePlugin {
     }
 
     start() {
+        const generation = this.generation = (this.generation ?? 0) + 1;
+        this.running = true;
+        try {
+            if (!QuestsStore?.quests || !DiscordModules || !RestApi) {
+                throw new Error("Could not find Discord's quest store, dispatcher, or REST API. Check for plugin/BetterDiscord updates.");
+            }
+        } catch (err) {
+            this.running = false;
+            Logger.error(this.meta.name, err);
+            UI.showToast(`[${this.meta.name}] ${err.message}`, { type: "error", forceShow: true });
+            return;
+        }
         this.initSettings();
         this.showChangelog();
         this.checkForUpdate();
 
         this.ensureHasAcceptedToUsePlugin().then(hasConsent => {
+            if (!this.running || this.generation !== generation) return;
             if (!hasConsent) {
                 this.stopAllFarming();
                 UI.showToast("[CompleteDiscordQuest] Consent not accepted. Plugin disabled.", { type: "warning", forceShow: true });
@@ -313,6 +316,7 @@ module.exports = class BasePlugin {
             }
             this.startAfterConsent();
         }).catch(err => {
+            if (!this.running || this.generation !== generation) return;
             this.stopAllFarming();
             Logger.error(this.meta.name, "Failed to resolve consent modal", err);
             UI.showToast("[CompleteDiscordQuest] Failed to show consent popup. Plugin disabled.", { type: "error", forceShow: true });
@@ -327,7 +331,7 @@ module.exports = class BasePlugin {
             .quest-button svg:has(> [mask^="url(#svg-mask-panel-button)"]) { display: none; }`);
 
         try {
-            Patcher.instead(this.meta.name, RunningGameStore, "getRunningGames", (_, _args, originalFunction) => {
+            if (RunningGameStore) Patcher.instead(this.meta.name, RunningGameStore, "getRunningGames", (_, _args, originalFunction) => {
                 try {
                     if (this.fakeGames.size > 0) {
                         return Array.from(this.fakeGames.values());
@@ -338,7 +342,7 @@ module.exports = class BasePlugin {
                     return originalFunction();
                 }
             });
-            Patcher.instead(this.meta.name, RunningGameStore, "getGameForPID", (_, [pid], originalFunction) => {
+            if (RunningGameStore) Patcher.instead(this.meta.name, RunningGameStore, "getGameForPID", (_, [pid], originalFunction) => {
                 try {
                     if (this.fakeGames.size > 0) {
                         return Array.from(this.fakeGames.values()).find(game => game.pid === pid);
@@ -349,7 +353,7 @@ module.exports = class BasePlugin {
                     return originalFunction(pid);
                 }
             });
-            Patcher.instead(this.meta.name, ApplicationStreamingStore, "getStreamerActiveStreamMetadata", (_, _args, originalFunction) => {
+            if (ApplicationStreamingStore) Patcher.instead(this.meta.name, ApplicationStreamingStore, "getStreamerActiveStreamMetadata", (_, _args, originalFunction) => {
                 try {
                     if (this.fakeApplications.size > 0) {
                         return Array.from(this.fakeApplications.values()).at(0);
@@ -365,72 +369,64 @@ module.exports = class BasePlugin {
         }
 
         try {
-            Patcher.after(this.meta.name, QuestButtonWithKey[0], QuestButtonWithKey[1], (_, args, returnValue) => {
-                    if (this.settings.showQuestsButtonBadges) {
-                        try {
-                            const component = Utils.findInTree(
-                                returnValue?.props?.children,
-                                m => Array.isArray(m?.props?.children) && m.props?.to?.pathname === "/quest-home",
-                                {
-                                    walkable: ["props", "children"],
-                                    ignore: ["_owner", "stateNode", "return", "alternate"]
-                                }
-                            );
-
-                            if (component && Array.isArray(component.props.children)) {
-                                component.props.children.push(React.createElement(this.QuestsCount));
-                            }
-                        } catch (err) {
-                            console.warn(`[${this.meta.name}] Might have failed to inject quests button badges:`, err);
-                        }
-                    }
-                
-                return returnValue;
-            });
-        } catch (err) {
-            console.error(`[${this.meta.name}] Failed to patch QuestButtonWithKey:`, err);
-        }
-
-        let lastOnChange = null;// TODO fix patch not working
-        try {
-            const sortingFilterModule = SortingFilterWithKey[0];
-            const sortingFilterFunctionName = typeof SortingFilterWithKey[1] === "string" ? SortingFilterWithKey[1] : findFunctionKey(sortingFilterModule, func => func.toString().includes("selectedSortMethod") && func.toString().includes("radioBarClassName"));
-
-            if (sortingFilterModule && sortingFilterFunctionName) {
-                Patcher.instead(this.meta.name, sortingFilterModule, sortingFilterFunctionName, (_, args, originalFunction) => {
+            if (QuestButtonWithKey[0] && QuestButtonWithKey[1] != null && CountBadge) {
+                Patcher.after(this.meta.name, QuestButtonWithKey[0], QuestButtonWithKey[1], (_, args, returnValue) => {
+                    if (!this.settings.showQuestsButtonBadges) return returnValue;
                     try {
-                        if (args[0]?.onChange && args[0]?.selectedSortMethod) {
-                            args[0].selectedSortMethod = this.settings.questMenuFilter;
-                            const originalOnChange = args[0].onChange;
-                            args[0].onChange = (value) => {
-                                this.settings.questMenuFilter = value;
-                                originalOnChange(value);
-                            };
-                            if (lastOnChange !== originalOnChange) {
-                                lastOnChange = originalOnChange;
-                                setTimeout(() => {
-                                    originalOnChange(this.settings.questMenuFilter);
-                                }, 100);
-                            }
-                        }
-                        return originalFunction(...args);
-                    } catch (e) {
-                        console.error(`[${this.meta.name}] Error in SortingFilterWithKey patch`, e);
-                        return originalFunction(...args);
+                        return this.decorateQuestButton(args[0], returnValue);
+                    } catch (err) {
+                        Logger.warn(this.meta.name, "Failed to add badges to the Direct Messages Quests link", err);
+                        return returnValue;
                     }
                 });
             } else {
-                console.warn(`[${this.meta.name}] Skipping SortingFilterWithKey patch because the target function could not be resolved.`);
+                Logger.warn(this.meta.name, "Could not find the Direct Messages link component or CountBadge; quest badges are unavailable.");
             }
         } catch (err) {
-            console.error(`[${this.meta.name}] Failed to patch SortingFilterWithKey:`, err);
+            Logger.error(this.meta.name, "Failed to patch the Direct Messages Quests link", err);
         }
 
         QuestsStore.addChangeListener(this.handleUpdateQuests);
+        this.updateQuests();
+    }
+
+    decorateQuestButton(props, result) {
+        const isQuestLink = linkProps => {
+            const to = linkProps?.to ?? linkProps?.href;
+            const pathname = typeof to === "string" ? to.split(/[?#]/)[0] : to?.pathname;
+            return pathname === "/quest-home" || pathname === "/quests";
+        };
+        const appendBadges = element => {
+            const children = React.Children.toArray(element.props.children);
+            if (children.some(child => child?.type === this.QuestsCount)) return element;
+            return React.cloneElement(element, {}, ...children,
+                React.createElement(this.QuestsCount, { key: "complete-discord-quest-badges" }));
+        };
+        let found = false;
+        const visit = element => {
+            if (Array.isArray(element)) {
+                const children = element.map(visit);
+                return children.some((child, i) => child !== element[i]) ? children : element;
+            }
+            if (!React.isValidElement(element)) return element;
+            if (isQuestLink(element.props)) {
+                found = true;
+                return appendBadges(element);
+            }
+            const children = visit(element.props.children);
+            return children === element.props.children ? element : React.cloneElement(element, {}, children);
+        };
+        const decorated = visit(result);
+        // The shared DM link may consume `to` before returning its root element.
+        if (!found && isQuestLink(props) && React.isValidElement(result)) return appendBadges(result);
+        return decorated;
     }
 
     stop() {
-        QuestsStore.removeChangeListener(this.handleUpdateQuests);
+        this.running = false;
+        this.generation = (this.generation ?? 0) + 1;
+        clearTimeout(this.updateTimer);
+        QuestsStore?.removeChangeListener(this.handleUpdateQuests);
         this.stopAllFarming();
         Patcher.unpatchAll(this.meta.name);
         DOM.removeStyle(this.meta.name);
@@ -438,6 +434,7 @@ module.exports = class BasePlugin {
 
     stopAllFarming() {
         this.stopCompletingAll();
+        this.enrollingQuests.clear();
 
         if (this.fakeGames.size > 0) {
             const removedGames = Array.from(this.fakeGames.values());
@@ -455,394 +452,248 @@ module.exports = class BasePlugin {
         }
     }
 
-    isQuestEligibleForFarming(quest) {
-        if (this.ignoredQuests && this.ignoredQuests.has(quest.id)) return false;
-
-        const questConfig = quest.config.taskConfig || quest.config.taskConfigV2;
-        if (!Object.keys(questConfig.tasks).some(taskName => {
-            return ((taskName === "WATCH_VIDEO" || taskName === "WATCH_VIDEO_ON_MOBILE") && this.settings.farmVideos
-                || taskName === "PLAY_ON_DESKTOP" && this.settings.farmPlayOnDesktop
-                || taskName === "STREAM_ON_DESKTOP" && this.settings.farmStreamOnDesktop
-                || taskName === "PLAY_ACTIVITY" && this.settings.farmPlayActivity);
-        })) return false;
-
-        const rewards = quest.config?.rewardsConfig?.rewards || [];
-        if (!Array.isArray(rewards) || rewards.length === 0) return false;
-        return rewards.some(reward => {
-            return (reward.type === 1 && this.settings.farmRewardCodes
-                || reward.type === 2 && this.settings.farmInGame
-                || reward.type === 3 && this.settings.farmCollectibles
-                || reward.type === 4 && this.settings.farmVirtualCurrency
-                || reward.type === 5 && this.settings.farmFractionalPremium);
+    getQuestTask(quest) {
+        const tasks = (quest?.config?.taskConfig ?? quest?.config?.taskConfigV2)?.tasks;
+        return Object.keys(taskSettings).find(name => {
+            if (!tasks?.[name] || !this.settings[taskSettings[name]]) return false;
+            if (name === "PLAY_ON_DESKTOP" && !RunningGameStore) return false;
+            if (name === "STREAM_ON_DESKTOP" && !ApplicationStreamingStore) return false;
+            return name.startsWith("WATCH_VIDEO") || typeof DiscordNative !== "undefined";
         });
+    }
+
+    isQuestEligibleForFarming(quest) {
+        if (!quest || this.ignoredQuests.has(quest.id) || !this.getQuestTask(quest)) return false;
+        const rewards = quest.config?.rewardsConfig?.rewards;
+        if (!Array.isArray(rewards)) return false;
+        const rewardSettings = [null, "farmRewardCodes", "farmInGame", "farmCollectibles", "farmVirtualCurrency", "farmFractionalPremium"];
+        return rewards.some(reward => this.settings[rewardSettings[reward.type]] === true);
+    }
+
+    scheduleQuestUpdate() {
+        if (!this.running) return;
+        clearTimeout(this.updateTimer);
+        this.updateTimer = setTimeout(() => this.updateQuests(), 1000);
     }
 
     updateQuests() {
+        if (!this.running || this.updatingQuests || this.stoppingJobs) return;
         if (!this.settings.hasAcceptedToUsePlugin) {
             this.stopAllFarming();
-            console.warn("Consent not accepted. Skipping quest update/completion.");
             return;
         }
-
-        const availableQuests = [...QuestsStore.quests.values()];
-        const acceptableQuests = availableQuests.filter(x => !x.userStatus?.enrolledAt && new Date(x.config.expiresAt).getTime() > Date.now()) || [];
-        const completableQuests = availableQuests.filter(x => x.userStatus?.enrolledAt && !x.userStatus?.completedAt && new Date(x.config.expiresAt).getTime() > Date.now()) || [];
-        
-        const logString = `Quests available: ${availableQuests.length} Acceptable: ${acceptableQuests.length} Completable: ${completableQuests.length}`;
-        if (this.lastLogString !== logString) {
-            console.log("Updating quests to complete...");
-            console.log(logString);
-            this.lastLogString = logString;
-        }
-
-        for (const [id, isCompleting] of this.completingQuests.entries()) {
-            if (isCompleting && !completableQuests.some(q => q.id === id)) {
-                this.completingQuests.set(id, false); // Tell background task to stop if abandoned
-                this.completingQuests.delete(id);
-            }
-        }
-
-        let isAnyQuestCompleting = Array.from(this.completingQuests.values()).includes(true);
-        let hasCompletableEligible = completableQuests.some(q => this.isQuestEligibleForFarming(q));
-
-        for (const quest of acceptableQuests) {
-            if (this.settings.completeQuestsSequentially && (isAnyQuestCompleting || hasCompletableEligible)) {
-                break;
-            }
-            if (this.isQuestEligibleForFarming(quest)) {
-                this.acceptQuest(quest);
-                if (this.settings.completeQuestsSequentially) {
-                    hasCompletableEligible = true;
+        this.updatingQuests = true;
+        try {
+            const available = [...QuestsStore.quests.values()].filter(q =>
+                new Date(q.config?.expiresAt).getTime() > Date.now());
+            const completable = available.filter(q => q.userStatus?.enrolledAt && !q.userStatus?.completedAt);
+            for (const [id, job] of this.jobs) {
+                const quest = completable.find(q => q.id === id);
+                if (!quest || !this.isQuestEligibleForFarming(quest) || !this.settings[taskSettings[job.taskName]]) {
+                    this.finishJob(job);
                 }
             }
+            for (const quest of completable) {
+                if (this.jobs.has(quest.id)) continue;
+                if (this.settings.completeQuestsSequentially && this.jobs.size) break;
+                if (this.isQuestEligibleForFarming(quest)) void this.completeQuest(quest);
+            }
+            if (this.settings.acceptQuestsAutomatically) {
+                for (const quest of available) {
+                    if (this.settings.completeQuestsSequentially && (this.jobs.size || this.enrollingQuests.size)) break;
+                    if (!quest.userStatus?.enrolledAt && !quest.userStatus?.completedAt && this.isQuestEligibleForFarming(quest)) {
+                        void this.acceptQuest(quest);
+                    }
+                }
+            }
+        } finally {
+            this.updatingQuests = false;
         }
-
-        for (const quest of completableQuests) {
-            if (this.completingQuests.get(quest.id) === true) {
-                continue; // already completing
-            }
-            if (this.completingQuests.has(quest.id)) {
-                this.completingQuests.delete(quest.id);
-            }
-            
-            if (this.settings.completeQuestsSequentially && isAnyQuestCompleting) {
-                continue;
-            }
-
-            if (this.isQuestEligibleForFarming(quest)) {
-                console.log("Starting to complete quest:", quest.config.messages.questName);
-                this.completeQuest(quest);
-                isAnyQuestCompleting = true;
-            }
-        }
-        /* console.log("Available quests updated:", availableQuests);
-        console.log("Acceptable quests updated:", acceptableQuests);
-        console.log("Completable quests updated:", completableQuests); */
     }
 
-    acceptQuest(quest) {
-        if (!this.settings.acceptQuestsAutomatically) return;
-        console.log("Accepting quest:", quest.config.messages.questName);
-        const action = {
-            questContent: QuestLocationMap.QUEST_HOME_DESKTOP,
-            questContentCTA: "ACCEPT_QUEST",
-            sourceQuestContent: 0,
-        };
-        QuestApplyAction(quest.id, action).then(() => {
-            console.log("Accepted quest:", quest.config.messages.questName);
-        }).catch(err => {
-            console.error("Failed to accept quest:", quest.config.messages.questName, err);
-        });
+    async acceptQuest(quest) {
+        if (!this.running || !this.settings.acceptQuestsAutomatically || this.enrollingQuests.has(quest.id)) return;
+        if (!QuestApplyAction || !QuestLocationMap) {
+            Logger.warn(this.meta.name, "Automatic enrollment is unavailable; accept quests in Discord's quest menu.");
+            return;
+        }
+        const generation = this.generation;
+        this.enrollingQuests.add(quest.id);
+        try {
+            await QuestApplyAction(quest.id, {
+                questContent: QuestLocationMap.QUEST_HOME_DESKTOP,
+                questContentCTA: "ACCEPT_QUEST", sourceQuestContent: 0
+            });
+        } catch (err) {
+            Logger.error(this.meta.name, "Failed to accept quest", quest.id, err);
+            if (generation === this.generation) this.ignoredQuests.add(quest.id);
+        } finally {
+            if (generation === this.generation) {
+                this.enrollingQuests.delete(quest.id);
+                this.scheduleQuestUpdate();
+            }
+        }
     }
 
     stopCompletingAll() {
-        let stoppedAny = false;
-        for (const questId of this.completingQuests.keys()) {
-            if (this.completingQuests.get(questId) === true) {
-                this.completingQuests.set(questId, false);
-                stoppedAny = true;
-            }
+        this.stoppingJobs = true;
+        for (const job of [...this.jobs.values()]) this.finishJob(job);
+        this.completingQuests.clear();
+        this.stoppingJobs = false;
+    }
+
+    isJobActive(job) {
+        return this.running && this.settings.hasAcceptedToUsePlugin
+            && this.settings[taskSettings[job.taskName]] && this.jobs.get(job.quest.id) === job;
+    }
+
+    finishJob(job, ignore = false) {
+        if (this.jobs.get(job.quest.id) !== job) return;
+        this.jobs.delete(job.quest.id);
+        this.completingQuests.delete(job.quest.id);
+        if (ignore) this.ignoredQuests.add(job.quest.id);
+        for (const cleanup of job.cleanups) {
+            try { cleanup(); } catch (err) { Logger.error(this.meta.name, "Quest cleanup failed", err); }
         }
-        if (stoppedAny) {
-            console.log("Stopped completing all quests.");
+        this.scheduleQuestUpdate();
+    }
+
+    waitForJob(job, ms) {
+        if (!this.isJobActive(job)) return Promise.resolve(false);
+        return new Promise(resolve => {
+            const cancel = () => { clearTimeout(timer); job.cleanups.delete(cancel); resolve(false); };
+            const timer = setTimeout(() => { job.cleanups.delete(cancel); resolve(this.isJobActive(job)); }, ms);
+            job.cleanups.add(cancel);
+        });
+    }
+
+    async postForJob(job, url, body) {
+        let delay = 5000;
+        while (this.isJobActive(job)) {
+            try {
+                const res = await RestApi.post({ url, body });
+                return this.isJobActive(job) ? res : undefined;
+            } catch (err) {
+                if (!this.isJobActive(job)) return;
+                if (err.status >= 400 && err.status < 500 && err.status !== 429) throw err;
+                Logger.warn(this.meta.name, `Retrying quest ${job.quest.id}`, err);
+                const retryAfter = Number(err.body?.retry_after);
+                if (!await this.waitForJob(job, retryAfter > 0 ? retryAfter * 1000 : delay)) return;
+                delay = Math.min(delay * 2, 300000);
+            }
         }
     }
 
+    monitorHeartbeat(job, target) {
+        let lastProgress = Number(job.quest.userStatus?.progress?.[job.taskName]?.value
+            ?? job.quest.userStatus?.streamProgressSeconds ?? 0);
+        let lastUpdate = Date.now();
+        const onHeartbeat = event => {
+            const id = event.questId ?? event.quest_id ?? event.quest?.id;
+            if (id !== job.quest.id || !this.isJobActive(job)) return;
+            const status = event.userStatus ?? event.user_status;
+            const progress = Number(status?.progress?.[job.taskName]?.value ?? status?.streamProgressSeconds);
+            if (progress > lastProgress) { lastProgress = progress; lastUpdate = Date.now(); }
+            if (status?.completedAt || status?.completed_at || progress >= target) this.finishJob(job, true);
+        };
+        DiscordModules.subscribe("QUESTS_SEND_HEARTBEAT_SUCCESS", onHeartbeat);
+        job.cleanups.add(() => DiscordModules.unsubscribe("QUESTS_SEND_HEARTBEAT_SUCCESS", onHeartbeat));
+        const timer = setInterval(() => {
+            if (!this.isJobActive(job)) this.finishJob(job);
+            else if (Date.now() - lastUpdate > 120000) {
+                Logger.warn(this.meta.name, `No progress for ${job.quest.id}; skipping until the plugin is restarted.`);
+                this.finishJob(job, true);
+            }
+        }, 10000);
+        job.cleanups.add(() => clearInterval(timer));
+    }
+
     async completeQuest(quest) {
-        if (!this.settings.hasAcceptedToUsePlugin) {
-            this.stopAllFarming();
-            console.warn("Consent not accepted. Cannot complete quests.");
+        const taskName = this.getQuestTask(quest);
+        if (!this.running || !this.settings.hasAcceptedToUsePlugin || !taskName || this.jobs.has(quest.id)) return;
+        // Discord exposes one active stream; concurrent stream quests would overwrite each other.
+        if (taskName === "STREAM_ON_DESKTOP" && this.fakeApplications.size) return;
+        const task = (quest.config.taskConfig ?? quest.config.taskConfigV2).tasks[taskName];
+        const target = Number(task.target);
+        const applicationId = quest.config.application?.id ?? task.applications?.[0]?.id;
+        if (!Number.isFinite(target) || target <= 0 ||
+            (["PLAY_ON_DESKTOP", "STREAM_ON_DESKTOP"].includes(taskName) && !applicationId)) {
+            this.ignoredQuests.add(quest.id);
+            this.scheduleQuestUpdate();
             return;
         }
-
-        let isApp = typeof DiscordNative !== "undefined";
-        if (!quest) {
-            console.log("You don't have any uncompleted quests!");
-        } else {
-            const pid = Math.floor(Math.random() * 30000) + 1000;
-
-            const questName = quest.config.messages.questName;
-            const taskConfig = quest.config.taskConfig ?? quest.config.taskConfigV2;
-            const taskName = ["WATCH_VIDEO", "PLAY_ON_DESKTOP", "STREAM_ON_DESKTOP", "PLAY_ACTIVITY", "WATCH_VIDEO_ON_MOBILE"].find(x => taskConfig.tasks[x] != null);
-            const taskData = taskConfig.tasks[taskName];
-            const applicationId = quest.config.application?.id ?? taskData.applications?.[0]?.id;
-            const secondsNeeded = taskData.target;
-            let secondsDone = quest.userStatus?.progress?.[taskName]?.value ?? 0;
-
-            if (taskName === undefined) {
-                console.error("Unknown task name for quest. Cannot complete quest:", questName);
-                return;
-            }
-
-            if (secondsNeeded === undefined) {
-                console.error("Unknown seconds needed for quest task. Cannot complete quest:", questName, "with task", taskName);
-                return;
-            }
-
-            if (!isApp && taskName !== "WATCH_VIDEO" && taskName !== "WATCH_VIDEO_ON_MOBILE") {
-                console.log("This no longer works in browser for non-video quests. Use the discord desktop app to complete the", questName, "quest!");
-                return;
-            }
-
-            this.completingQuests.set(quest.id, true);
-
-            console.log(`Completing quest ${questName} (${quest.id}) - ${taskName} for ${secondsNeeded} seconds.`);
-
-            const postWithRetry = async (url, body) => {
-                let delay = 5;
-                const maxDelay = 300;
-                while (this.completingQuests.get(quest.id)) {
-                    try {
-                        return await RestApi.post({ url, body });
-                    } catch (err) {
-                        console.warn(`Failed to POST to ${url} for quest ${questName}:`, err);
-                        console.log("Retrying to POST for quest", questName, "in", delay, "seconds.");
-                        await new Promise(resolve => setTimeout(resolve, delay * 1000));
-                        if (delay < maxDelay) {
-                            delay = Math.min(delay * 2, maxDelay);
-                        } else {
-                            delay = maxDelay;
-                        }
-                    }
+        const job = { quest, taskName, cleanups: new Set() };
+        this.jobs.set(quest.id, job);
+        this.completingQuests.set(quest.id, true);
+        const questName = quest.config.messages?.questName ?? quest.id;
+        let done = Number(quest.userStatus?.progress?.[taskName]?.value ?? quest.userStatus?.streamProgressSeconds ?? 0);
+        const pid = Math.floor(Math.random() * 30000) + 1000;
+        try {
+            if (taskName.startsWith("WATCH_VIDEO")) {
+                let completed = false;
+                while (done < target) {
+                    const step = Math.min(7, target - done);
+                    if (!await this.waitForJob(job, step * 1000)) return;
+                    const res = await this.postForJob(job, `/quests/${quest.id}/video-progress`, {
+                        timestamp: Math.min(target, done + step + Math.random())
+                    });
+                    if (!res) return;
+                    done = Math.min(target, done + step);
+                    completed = res.body?.completed_at != null;
+                    if (completed) break;
                 }
-            };
-
-            switch (taskName) {
-                case "WATCH_VIDEO":
-                case "WATCH_VIDEO_ON_MOBILE":
-                    const speed = 7
-                    let completed = false;
-                    let watchVideo = async () => {
-                        while (true) {
-                            const remaining = Math.min(speed, secondsNeeded - secondsDone);
-                            const timestamp = secondsDone + speed;
-
-                            if (!this.settings.hasAcceptedToUsePlugin || !this.settings.farmVideos || !this.completingQuests.get(quest.id)) {
-                                console.log(`Stopping completing quest: ${questName}`);
-                                this.completingQuests.set(quest.id, false);
-                                break;
-                            }
-
-                            await new Promise(resolve => setTimeout(resolve, remaining * 1000));
-                            const res = await postWithRetry(`/quests/${quest.id}/video-progress`, {timestamp: Math.min(secondsNeeded, timestamp + Math.random())});
-                            completed = res.body.completed_at != null;
-                            secondsDone = Math.min(secondsNeeded, timestamp);
-
-                            if (timestamp >= secondsNeeded) {
-                                break;
-                            }
-                        }
-                        if (!completed) {
-                            await postWithRetry(`/quests/${quest.id}/video-progress`, { timestamp: secondsNeeded });
-                        } else {
-                            console.log(`Quest ${questName} completed!`);
-                        }
-                        this.completingQuests.set(quest.id, false);
-                        if (!this.ignoredQuests) this.ignoredQuests = new Set();
-                        this.ignoredQuests.add(quest.id);
-                        setTimeout(() => this.updateQuests(), 1000);
+                if (!completed && !await this.postForJob(job, `/quests/${quest.id}/video-progress`, { timestamp: target })) return;
+                this.finishJob(job, true);
+            } else if (taskName === "PLAY_ON_DESKTOP") {
+                const res = await RestApi.get({ url: `/applications/public?application_ids=${applicationId}` });
+                if (!this.isJobActive(job)) return;
+                const app = res.body?.[0];
+                if (!app?.name) throw new Error("Application details were not returned by Discord.");
+                const exeName = app.executables?.find(x => x.os === "win32")?.name?.replace(">", "")
+                    ?? app.name.replace(/[\/\\:*?"<>|]/g, "");
+                const fakeGame = {
+                    cmdLine: `C:\\Program Files\\${app.name}\\${exeName}`,
+                    exeName, exePath: `c:/program files/${app.name.toLowerCase()}/${exeName}`,
+                    hidden: false, isLauncher: false, id: applicationId, name: app.name,
+                    pid, pidPath: [pid], processName: app.name, start: Date.now()
+                };
+                const removed = this.fakeGames.size ? [] : RunningGameStore.getRunningGames();
+                this.fakeGames.set(quest.id, fakeGame);
+                job.cleanups.add(() => {
+                    this.fakeGames.delete(quest.id);
+                    const games = RunningGameStore.getRunningGames();
+                    DiscordModules.dispatch({ type: "RUNNING_GAMES_CHANGE", removed: [fakeGame], added: this.fakeGames.size ? [] : games, games });
+                });
+                this.monitorHeartbeat(job, target);
+                DiscordModules.dispatch({ type: "RUNNING_GAMES_CHANGE", removed, added: [fakeGame], games: [...this.fakeGames.values()] });
+            } else if (taskName === "STREAM_ON_DESKTOP") {
+                this.fakeApplications.set(quest.id, { id: applicationId, pid, sourceName: null });
+                job.cleanups.add(() => this.fakeApplications.delete(quest.id));
+                this.monitorHeartbeat(job, target);
+                UI.showToast(`[${this.meta.name}] ${questName}: stream a window in a voice channel with at least one other person.`, { type: "info", timeout: 10000 });
+            } else if (taskName === "PLAY_ACTIVITY") {
+                const guilds = Object.values(GuildChannelStore?.getAllGuilds?.() ?? {});
+                const channelId = ChannelStore?.getSortedPrivateChannels?.()?.[0]?.id
+                    ?? guilds.find(g => g?.VOCAL?.some(v => v.channel?.id))?.VOCAL?.find(v => v.channel?.id)?.channel.id;
+                if (!channelId) throw new Error("No private or guild voice channel is available for this activity quest.");
+                const streamKey = `call:${channelId}:1`;
+                while (this.isJobActive(job)) {
+                    const res = await this.postForJob(job, `/quests/${quest.id}/heartbeat`, { stream_key: streamKey, terminal: false });
+                    if (!res) return;
+                    const progress = Number(res.body?.progress?.PLAY_ACTIVITY?.value);
+                    if (!Number.isFinite(progress)) throw new Error("Discord returned no activity progress.");
+                    if (progress >= target) {
+                        if (!await this.postForJob(job, `/quests/${quest.id}/heartbeat`, { stream_key: streamKey, terminal: true })) return;
+                        this.finishJob(job, true);
+                        break;
                     }
-                    watchVideo();
-                    console.log(`Spoofing video for ${questName}.`);
-                    break;
-
-                case "PLAY_ON_DESKTOP":
-                    RestApi.get({ url: `/applications/public?application_ids=${applicationId}` }).then(res => {
-                        const appData = res.body[0];
-                        const exeName = appData.executables?.find(x => x.os === "win32")?.name?.replace(">","") ?? appData.name.replace(/[\/\\:*?"<>|]/g, "");
-
-                        const fakeGame = {
-                            cmdLine: `C:\\Program Files\\${appData.name}\\${exeName}`,
-                            exeName,
-                            exePath: `c:/program files/${appData.name.toLowerCase()}/${exeName}`,
-                            hidden: false,
-                            isLauncher: false,
-                            id: applicationId,
-                            name: appData.name,
-                            pid: pid,
-                            pidPath: [pid],
-                            processName: appData.name,
-                            start: Date.now(),
-                        };
-                        const realGames = this.fakeGames.size == 0 ? RunningGameStore.getRunningGames() : [];
-                        this.fakeGames.set(quest.id, fakeGame);
-                        const fakeGames = Array.from(this.fakeGames.values());
-                        DiscordModules.dispatch({ type: "RUNNING_GAMES_CHANGE", removed: realGames, added: [fakeGame], games: fakeGames });
-
-                        let lastUpdate = Date.now();
-                        let playOnDesktop = (event) => {
-                            if (event.questId !== quest.id) return;
-                            lastUpdate = Date.now();
-                            let progress = quest.config.configVersion === 1 ? event.userStatus.streamProgressSeconds : Math.floor(event.userStatus.progress.PLAY_ON_DESKTOP.value);
-                            console.log(`Quest progress ${questName}: ${progress}/${secondsNeeded}`);
-
-                            if (!this.settings.hasAcceptedToUsePlugin || !this.settings.farmPlayOnDesktop || !this.completingQuests.get(quest.id)) {
-                                console.log("Stopping completing quest:", questName);
-                                clearInterval(checkInterval);
-                                this.fakeGames.delete(quest.id);
-                                const games = RunningGameStore.getRunningGames();
-                                const added = this.fakeGames.size == 0 ? games : [];
-                                DiscordModules.dispatch({ type: "RUNNING_GAMES_CHANGE", removed: [fakeGame], added: added, games: games });
-                                DiscordModules.unsubscribe("QUESTS_SEND_HEARTBEAT_SUCCESS", playOnDesktop);
-                                this.completingQuests.set(quest.id, false);
-                                setTimeout(() => this.updateQuests(), 1000);
-                            } else if (progress >= secondsNeeded) {
-                                console.log(`Quest ${questName} completed!`);
-                                clearInterval(checkInterval);
-                                this.fakeGames.delete(quest.id);
-                                const games = RunningGameStore.getRunningGames();
-                                const added = this.fakeGames.size == 0 ? games : [];
-                                DiscordModules.dispatch({ type: "RUNNING_GAMES_CHANGE", removed: [fakeGame], added: added, games: games });
-                                DiscordModules.unsubscribe("QUESTS_SEND_HEARTBEAT_SUCCESS", playOnDesktop);
-                                this.completingQuests.set(quest.id, false);
-                                if (!this.ignoredQuests) this.ignoredQuests = new Set();
-                                this.ignoredQuests.add(quest.id);
-                                setTimeout(() => this.updateQuests(), 1000);
-                            }
-                        }
-                        DiscordModules.subscribe("QUESTS_SEND_HEARTBEAT_SUCCESS", playOnDesktop);
-
-                        const checkInterval = setInterval(() => {
-                            if (!this.completingQuests.get(quest.id)) {
-                                clearInterval(checkInterval);
-                                return;
-                            }
-                            if (Date.now() - lastUpdate > 120000) { 
-                                console.log(`No PLAY_ON_DESKTOP progress for ${questName}. Ignoring this quest for now...`);
-                                clearInterval(checkInterval);
-                                this.fakeGames.delete(quest.id);
-                                const games = RunningGameStore.getRunningGames();
-                                const added = this.fakeGames.size == 0 ? games : [];
-                                DiscordModules.dispatch({ type: "RUNNING_GAMES_CHANGE", removed: [fakeGame], added: added, games: games });
-                                DiscordModules.unsubscribe("QUESTS_SEND_HEARTBEAT_SUCCESS", playOnDesktop);
-                                this.completingQuests.set(quest.id, false);
-                                if (!this.ignoredQuests) this.ignoredQuests = new Set();
-                                this.ignoredQuests.add(quest.id);
-                                setTimeout(() => this.updateQuests(), 1000);
-                            }
-                        }, 60000);
-
-                        console.log(`Spoofed your game to ${appData.name}. Wait for ${Math.ceil((secondsNeeded - secondsDone) / 60)} more minutes.`);
-                    })
-                    break;
-
-                case "STREAM_ON_DESKTOP":
-                    const fakeApp = {
-                        id: applicationId,
-                        /*name: `FakeApp ${applicationId} (CompleteDiscordQuest)`,*/
-                        pid: pid,
-                        sourceName: null,
-                    };
-                    this.fakeApplications.set(quest.id, fakeApp);
-
-                    let lastStreamUpdate = Date.now();
-                    let streamOnDesktop = (event) => {
-                        if (event.questId !== quest.id) return;
-                        lastStreamUpdate = Date.now();
-                        let progress = quest.config.configVersion === 1 ? event.userStatus.streamProgressSeconds : Math.floor(event.userStatus.progress.STREAM_ON_DESKTOP.value);
-                        console.log(`Quest progress ${questName}: ${progress}/${secondsNeeded}`);
-
-                        if (!this.settings.hasAcceptedToUsePlugin || !this.settings.farmStreamOnDesktop || !this.completingQuests.get(quest.id)) {
-                            console.log("Stopping completing quest:", questName);
-                            clearInterval(streamCheckInterval);
-                            this.fakeApplications.delete(quest.id);
-                            DiscordModules.unsubscribe("QUESTS_SEND_HEARTBEAT_SUCCESS", streamOnDesktop);
-                            this.completingQuests.set(quest.id, false);
-                            setTimeout(() => this.updateQuests(), 1000);
-                        } else if (progress >= secondsNeeded) {
-                            console.log(`Quest ${questName} completed!`);
-                            clearInterval(streamCheckInterval);
-                            this.fakeApplications.delete(quest.id);
-                            DiscordModules.unsubscribe("QUESTS_SEND_HEARTBEAT_SUCCESS", streamOnDesktop);
-                            this.completingQuests.set(quest.id, false);
-                            if (!this.ignoredQuests) this.ignoredQuests = new Set();
-                            this.ignoredQuests.add(quest.id);
-                            setTimeout(() => this.updateQuests(), 1000);
-                        }
-                    }
-                    DiscordModules.subscribe("QUESTS_SEND_HEARTBEAT_SUCCESS", streamOnDesktop);
-
-                    const streamCheckInterval = setInterval(() => {
-                        if (!this.completingQuests.get(quest.id)) {
-                            clearInterval(streamCheckInterval);
-                            return;
-                        }
-                        if (Date.now() - lastStreamUpdate > 120000) { 
-                            console.log(`No STREAM_ON_DESKTOP progress for ${questName}. Ignoring this quest for now...`);
-                            clearInterval(streamCheckInterval);
-                            this.fakeApplications.delete(quest.id);
-                            DiscordModules.unsubscribe("QUESTS_SEND_HEARTBEAT_SUCCESS", streamOnDesktop);
-                            this.completingQuests.set(quest.id, false);
-                            if (!this.ignoredQuests) this.ignoredQuests = new Set();
-                            this.ignoredQuests.add(quest.id);
-                            setTimeout(() => this.updateQuests(), 1000);
-                        }
-                    }, 60000);
-
-                    console.log(`Spoofed your stream to the target game. Stream any window in vc for ${Math.ceil((secondsNeeded - secondsDone) / 60)} more minutes.`);
-                    console.log("Remember that you need at least 1 other person to be in the vc!");
-                    break;
-
-                case "PLAY_ACTIVITY":
-                    const channelId = ChannelStore.getSortedPrivateChannels()[0]?.id ?? Object.values(GuildChannelStore.getAllGuilds()).find(x => x != null && x.VOCAL.length > 0).VOCAL[0].channel.id;
-                    const streamKey = `call:${channelId}:1`;
-
-                    let playActivity = async () => {
-                        console.log("Completing quest", questName, "-", quest.config.messages.questName);
-
-                        while (true) {
-                            const res = await postWithRetry(`/quests/${quest.id}/heartbeat`, { stream_key: streamKey, terminal: false });
-                            const progress = res.body.progress.PLAY_ACTIVITY.value;
-                            console.log(`Quest progress ${questName}: ${progress}/${secondsNeeded}`);
-
-                            await new Promise(resolve => setTimeout(resolve, 20 * 1000));
-
-                            if (!this.settings.hasAcceptedToUsePlugin || !this.settings.farmPlayActivity || !this.completingQuests.get(quest.id)) {
-                                console.log("Stopping completing quest:", questName);
-                                this.completingQuests.set(quest.id, false);
-                                setTimeout(() => this.updateQuests(), 1000);
-                                break;
-                            }
-
-                            if (progress >= secondsNeeded) {
-                                await postWithRetry(`/quests/${quest.id}/heartbeat`, { stream_key: streamKey, terminal: true });
-                                console.log(`Quest ${questName} completed!`);
-                                this.completingQuests.set(quest.id, false);
-                                if (!this.ignoredQuests) this.ignoredQuests = new Set();
-                                this.ignoredQuests.add(quest.id);
-                                setTimeout(() => this.updateQuests(), 1000);
-                                break;
-                            }
-                        }
-                    }
-                    playActivity();
-                    break;
-
-                default:
-                    console.error("Unknown task type:", taskName);
-                    this.completingQuests.set(quest.id, false);
-                    break;
+                    if (!await this.waitForJob(job, 20000)) return;
+                }
             }
+        } catch (err) {
+            if (this.jobs.get(quest.id) !== job) return;
+            Logger.error(this.meta.name, `Failed to complete ${questName}`, err);
+            this.finishJob(job, true);
         }
     }
 
@@ -935,7 +786,7 @@ module.exports = class BasePlugin {
         return React.createElement(Flex, {
             flexDirection: Flex.Direction.HORIZONTAL,
             justify: Flex.Justify.END,
-            style: { gap: "5px" },
+            style: { gap: "5px", marginLeft: "auto" },
             className: "quest-button-badges",
             shrink: false
         }, ...children);

@@ -19,12 +19,13 @@ This is a porting for BetterDiscord of a [snippet](https://gist.github.com/aamia
 
 - **Accept Quests Automatically**: 
   - Whether to accept available quests automatically.
+- **Complete Quests Sequentially**:
+  - Complete one quest at a time (enabled by default), or allow concurrent tasks. Streaming quests run one at a time because Discord exposes a single active stream.
+  - Already enrolled quests are checked as soon as the plugin starts.
 - **UI Elements**:
-  - Whether to show the quests button in the title bar.
-  - Whether to show the quests button in the settings bar.
-  - Whether to show badges on the quests button.
+  - Whether to show badges on the quests button when the matching Discord component is available.
 - **Quest Type Filters**:
-  - Whether to farm video quests automatically.
+  - Whether to farm video quests automatically, including mobile video quests.
   - Whether to farm desktop games quests automatically.
   - Whether to farm streaming quests automatically.
   - Whether to farm activities quests automatically.
@@ -34,4 +35,7 @@ This is a porting for BetterDiscord of a [snippet](https://gist.github.com/aamia
   - Whether to farm discord user appearance decorations automatically.
   - Whether to farm orbs automatically.
   - Whether to farm fractional premium automatically.
-- **Quest Menu Filter**: The filter to use in the quest menu (Suggested, Most Recent, Expiring Soon, Started).
+
+Desktop play and stream quests require the Discord desktop app. Stream quests also require streaming a window in a voice channel with at least one other participant. Activity quests require an available private or guild voice channel.
+
+Stopping the plugin cancels pending waits and retries, removes heartbeat listeners, and restores activity store methods. Quests that fail permanently or stop reporting desktop/stream progress are skipped until the plugin is restarted so the queue can continue. Discord may change its internal modules; unavailable optional UI features are skipped, while missing core modules produce a startup error.
