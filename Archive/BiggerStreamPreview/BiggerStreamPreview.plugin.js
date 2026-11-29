@@ -1,7 +1,7 @@
 /**
  * @name BiggerStreamPreview
  * @description View bigger stream previews via the context menu.
- * @version 1.1.17
+ * @version 1.1.18
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -17,11 +17,10 @@ const config = {
 }
 
 const { Webpack, ContextMenu, React, DOM, Data, UI } = BdApi;
-const { Filters } = Webpack;
+const { Filters, Stores } = Webpack;
+const { ApplicationStreamingStore, ApplicationStreamPreviewStore } = Stores;
 
-const [ ApplicationStreamingStore, ApplicationStreamPreviewStore, useStateFromStores, openModal, ModalRoot, ModalSize ] = Webpack.getBulk(
-    { filter: Filters.byStoreName("ApplicationStreamingStore") },
-    { filter: Filters.byStoreName("ApplicationStreamPreviewStore") },
+const [useStateFromStores, openModal, ModalRoot, ModalSize] = Webpack.getBulk(
 	{ filter: Filters.byStrings("useStateFromStores"), searchExports: true },
 	{ filter: Filters.byStrings('onCloseRequest', 'onCloseCallback', 'instant', 'backdropStyle'), searchExports: true },
 	{ filter: Filters.byStrings('.ImpressionTypes.MODAL,"aria-labelledby":'), searchExports: true },
