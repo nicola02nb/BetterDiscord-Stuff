@@ -1,7 +1,7 @@
 /**
  * @name NotifyWhenMuted
  * @description Plays a sound when user tries to speak while muted
- * @version 1.4.19
+ * @version 1.4.21
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -11,6 +11,7 @@
 const defaultAudioUrl = "https://raw.githubusercontent.com/nicola02nb/BetterDiscord-Stuff/main/Plugins/NotifyWhenMuted/stop_talking.wav";
 const config = {
     changelog: [
+        { title: "Bug Fix", type: "fixed", items: ["Fixed crash when joining or switching voice channels due to missing Discord button style modules."] },
         //{ title: "New Features", type: "added", items: [""] },
         //{ title: "Bug Fix", type: "fixed", items: [""] },
         //{ title: "Improvements", type: "improved", items: [""] },
@@ -31,10 +32,10 @@ function getSetting(key) {
 }
 
 const { Webpack, Patcher, React, Components, Data, DOM, UI } = BdApi;
-const { Filters } = Webpack;
+const { Filters, Stores } = Webpack;
+const { MediaEngineStore } = Stores;
 
-const [MediaEngineStore, buttonStates, buttonLook] = Webpack.getBulk(
-    { filter: Filters.byStoreName("MediaEngineStore") },
+const [buttonStates, buttonLook] = Webpack.getBulk(
     { filter: Filters.byKeys("enabled", "button") },
     { filter: Filters.byKeys("button", "lookBlank", "colorBrand", "grow") }
 );
@@ -123,7 +124,24 @@ module.exports = class NotifyWhenMuted {
         this.handleSpeak = this.handleSpeaking.bind(this);
         this.addButton = this.handleAddButton.bind(this);
 
-        DOM.addStyle(this.meta.name, `.toggleNotifyMuted > svg {transition: transform 1s ease-in-out;}
+        DOM.addStyle(this.meta.name, `.toggleNotifyMuted {
+                background: transparent;
+                border: none;
+                padding: 0;
+                width: 32px;
+                height: 32px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                border-radius: 4px;
+                color: var(--interactive-normal);
+                cursor: pointer;
+            }
+            .toggleNotifyMuted:hover {
+                color: var(--interactive-hover);
+                background-color: var(--background-modifier-hover);
+            }
+            .toggleNotifyMuted > svg {transition: transform 1s ease-in-out;}
             .toggleNotifyMuted:hover > svg {animation: zoomOscillate 1s forwards ease-in-out;}
             @keyframes zoomOscillate {
                 0% {transform: scale(1.3) rotate(0deg);}
@@ -135,7 +153,9 @@ module.exports = class NotifyWhenMuted {
         this.isPlaying = false;
 
         Patcher.after(this.meta.name, MediaEngineStore, "getSpeakingWhileMuted", this.handleSpeak);
-        Patcher.after(this.meta.name, voiceButtonsContainer[0], voiceButtonsContainer[1], this.addButton);
+        if (voiceButtonsContainer[0] && voiceButtonsContainer[1]) {
+            Patcher.after(this.meta.name, voiceButtonsContainer[0], voiceButtonsContainer[1], this.addButton);
+        }
     }
 
     stop() {
@@ -171,10 +191,9 @@ module.exports = class NotifyWhenMuted {
         try {
             if (!this.settings.showToggleButton) return ret;
             
-            if (args[0]?.className?.includes("voiceButtonsContainer_")) {
-                const button = React.createElement(this.ToggleButton);
-                //button.type = ToggleButton;
-                ret.props?.children?.unshift(button);
+            if (args[0]?.className?.includes("voiceButtonsContainer_") && Array.isArray(ret.props?.children)) {
+                const button = React.createElement(this.ToggleButton, { key: "notify-when-muted-toggle" });
+                ret.props.children.unshift(button);
             }
             return ret;
         } catch (err) {
@@ -218,12 +237,22 @@ module.exports = class NotifyWhenMuted {
             );
         }
 
+        const buttonClasses = [
+            "toggleNotifyMuted",
+            buttonStates?.button,
+            buttonStates?.enabled,
+            buttonLook?.button,
+            buttonLook?.lookBlank,
+            buttonLook?.colorBrand,
+            buttonLook?.grow
+        ].filter(Boolean).join(" ");
+
         return React.createElement(Components.Tooltip, {
             text: enabled ? "Notify Muted Enabled" : "Notify Muted Disabled"
         }, (props) => React.createElement(
             "button", {
             ...props,
-            className: "toggleNotifyMuted " + buttonStates.button + " " + buttonStates.enabled + " " + buttonLook.button + " " + buttonLook.lookBlank + " " + buttonLook.colorBrand + " " + buttonLook.grow,
+            className: buttonClasses,
             onClick: () => {
                 update();
             },
