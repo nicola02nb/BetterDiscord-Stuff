@@ -1,7 +1,7 @@
 /**
  * @name BetterTTS
  * @description A plugin that allows you to play a custom TTS when a message is received.
- * @version 2.18.5
+ * @version 2.18.6
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -9,7 +9,7 @@
 */
 const config = {
     changelog: [
-        { title: "Bug Fixes", type: "fixed", items: ["Fixed errors when reading messages or using Speak Message."] },
+        { title: "Bug Fixes", type: "fixed", items: ["Restricted /tts message playback to the currently viewed channel."] },
         //{ title: "New Features", type: "added", items: [""] },
         //{ title: "Bug Fix", type: "fixed", items: [""] },
         //{ title: "Improvements", type: "improved", items: [""] },
@@ -706,9 +706,12 @@ module.exports = class BetterTTS {
             || this.settings.blockMutedGuilds && this.mutedGuild) {
             return false;
         }
-        if (message.tts) { // command /tts
+        
+        if (message.tts) {
             message.prependGuildChannel = false;
-            return true;
+            return this.settings.enableTTSCommand && Boolean(focusedChannel)
+                && messageChannelId === focusedChannel
+                && !this.shouldIngnoreWhenConnected("focusedConnected");
         }
         const allowOwnMessages = this.settings.enableOwnUserMessagesAndAnnouncements === "messages"
             || this.settings.enableOwnUserMessagesAndAnnouncements === "both";
