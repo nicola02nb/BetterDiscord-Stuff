@@ -1,12 +1,7 @@
 # ShowPing for BetterDiscord
 
-A BetterDiscord(BD) plugin that displays your current ping.
+A BetterDiscord(BD) plugin that displays your current ping beside the voice connection status.
 
-## Features:
+## Settings
 
-- Displays current ping nearby connection status
-- Hide krisp button
-
-## Preview:
-
-![Previeww](https://github.com/nicola02nb/BetterDiscord-Stuff/assets/61830443/7e18b517-10f8-42c4-bc8b-ad47a62e4279)
+- **Hide krisp button**.

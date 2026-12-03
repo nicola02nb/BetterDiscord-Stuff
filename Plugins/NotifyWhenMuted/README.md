@@ -1,14 +1,13 @@
 # NotifyWhenMuted for BetterDiscord 🗣️
 
-A BetterDiscord(BD) plugin that plays a sound when user tries to speak while muted
+A BetterDiscord(BD) plugin that plays a sound when you try to speak while muted.
 
-## Features:
+## Settings
 
-- Enable/Disable the audio notifications from settings
-- Enable/Disable the audio notificaations when self deafen
-- Enable/Disable the audio notificaations when mouted by server
-- Customize audio URL source
-- Set Audio volume
-- Set delay between audio notifications
-- Display/Hide a custom button to toggle On/Off the audio notifications
-
+- **Enable Notify When Muted**.
+- **Notify When Deafen**.
+- **Notify When Server Muted**.
+- **Custom Audio URL**: audio file URL.
+- **Audio Volume**: `0%`–`100%`.
+- **Delay Between Audio Notifications (ms)**: delay in `ms`.
+- **Show Toggle Button**.

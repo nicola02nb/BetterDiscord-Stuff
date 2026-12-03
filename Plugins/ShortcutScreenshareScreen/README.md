@@ -1,22 +1,28 @@
 # ShortcutScreenshareScreen for BetterDiscord
 
-A BetterDiscord(BD) plugin that let you screenshare screen from keyboard shortcut when no game is running.
+A BetterDiscord(BD) plugin that starts and controls screen, device, or game streaming using keyboard shortcuts.
 
-## Features:
+## Settings
 
-- **Keybinds**:
-  - Set shortcut to toggle Start/Stop screen streaming
-  - Set shortcut to toggle Start/Stop device streaming
-  - Set shortcut to toggle Start/Stop game streaming
-  - Set shortcut to stop the current stream
-  - Set shortcut to toggle switch between two sources
-  - Set shortcut to toggle audio sharing
-  - Set shortcut to toggle preview
-- **Default Sources**:
-  - Set the default display to stream
-  - Set the default device to stream
-- **Stream Options**:
-  - Enable/Disable stream preview
-  - Enable/Disable audio sharing
-- Set keybind behavior when already streaming (Stop Stream / Toggle Source)
-- Enable/Disable showing toasts when stream starts or stops
+- **Keybind Behavior If Already Streaming**: `Stop Stream` / `Toggle Source`.
+- **Show Toasts**.
+
+### Keybinds
+
+- **Toggle Stream Screen**: keyboard shortcut.
+- **Toggle Stream Device**: keyboard shortcut.
+- **Toggle Stream Game**: keyboard shortcut.
+- **Stop Stream**: keyboard shortcut.
+- **Toggle Switch Source Keybind**: keyboard shortcut.
+- **Toggle Audio Keybind**: keyboard shortcut.
+- **Toggle Preview Keybind**: keyboard shortcut.
+
+### Default Sources
+
+- **Default Display**: `Default` or an available display.
+- **Default Device**: `Default` or an available device.
+
+### Stream Options
+
+- **Disable Preview**.
+- **Share Audio**.

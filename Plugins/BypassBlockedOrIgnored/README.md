@@ -1,10 +1,10 @@
 # BypassBlockedOrIgnored for BetterDiscord
 
-A BetterDiscord(BD) plugin that bypass the blocked or ignored user modal if is present in voice channels.
+A BetterDiscord(BD) plugin that skips blocked or ignored user warnings when joining voice channels or when other users join yours.
 
-## Features:
+## Settings
 
-- Enable/Disable bypass for ignored users modal
-- Enable/Disable bypass for blocked users modal
-- Enable/Disable bypass when joining a channel
-- Enable/Disable bypass when user joins your channel
+- **Bypass Ignored Users Modal**.
+- **Bypass Blocked Users Modal**.
+- **Bypass When Joining**.
+- **Bypass When User Joins**.

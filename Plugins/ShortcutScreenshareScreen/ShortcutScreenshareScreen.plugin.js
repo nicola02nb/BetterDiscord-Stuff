@@ -101,7 +101,11 @@ module.exports = class ShortcutScreenshareScreen {
         });
     }
 
-    async getSettingsPanel() {
+    getSettingsPanel() {
+        return React.createElement(SettingsPanel, { plugin: this });
+    }
+
+    buildSettingsPanel(screenSources, deviceSources) {
         const onChange = (category, id, value) => {
             this.settings[id] = value;
             switch (id) {
@@ -129,8 +133,8 @@ module.exports = class ShortcutScreenshareScreen {
         config.settings[0].settings[5].children = [React.createElement(ReadKeybind, { id: "toggleShareAudioKeybind", value: this.settings.toggleShareAudioKeybind, onChange: onChange })];
         config.settings[0].settings[6].children = [React.createElement(ReadKeybind, { id: "toggleSharePreviewKeybind", value: this.settings.toggleSharePreviewKeybind, onChange: onChange })];
         
-        config.settings[1].settings[0].options = await this.getSources("screen").then(sources => [{ label: "Default", value: "" }, ...sources.map((source, index) => ({ label: `Display ${index + 1} - ${source.name}`, value: `${index + 1}`}))]);
-        config.settings[1].settings[1].options = await this.getSources("device").then(sources => [{ label: "Default", value: "" }, ...sources.map(source => ({ label: source.name, value: source.id }))]);
+        config.settings[1].settings[0].options = [{ label: "Default", value: "" }, ...screenSources.map((source, index) => ({ label: `Display ${index + 1} - ${source.name}`, value: `${index + 1}` }))];
+        config.settings[1].settings[1].options = [{ label: "Default", value: "" }, ...deviceSources.map(source => ({ label: source.name, value: source.id }))];
         
         return UI.buildSettingsPanel({
             settings: config.settings,
@@ -430,6 +434,29 @@ function registerKeybind(id, keys, callback) {
 
 function unregisterKeybind(id) {
     DiscordUtils.inputEventUnregister(id);
+}
+
+function SettingsPanel({ plugin }) {
+    const [sources, setSources] = React.useState(null);
+
+    React.useEffect(() => {
+        let cancelled = false;
+
+        Promise.allSettled([plugin.getSources("screen"), plugin.getSources("device")]).then(results => {
+            if (cancelled) return;
+
+            setSources(results.map((result, index) => {
+                if (result.status === "fulfilled") return result.value;
+                console.error(`[${plugin.meta.name}] Failed to load ${index === 0 ? "screen" : "device"} sources`, result.reason);
+                return [];
+            }));
+        });
+
+        return () => { cancelled = true; };
+    }, [plugin]);
+
+    if (!sources) return React.createElement(Text, null, "Loading sources…");
+    return plugin.buildSettingsPanel(...sources);
 }
 
 function ReadKeybind({ id, value, onChange, disabled }) {

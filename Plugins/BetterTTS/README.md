@@ -1,69 +1,61 @@
 # BetterTTS for BetterDiscord 🗣️
 
-A BetterDiscord(BD) a plugin that allows you to play a custom TTS when a message is received.
+A BetterDiscord(BD) plugin that reads messages and voice channel join/leave announcements aloud using customizable TTS voices.
 
-## Features:
+## Settings
 
-- Enable/Disable TTS entirely
-- Enable/Disable `/tts` command
-- Enable/Disable user announcement when joining/leaving a channel
-- Enable/Disable message reading from channels
+- **Enable TTS**.
+- **Enable /tts Command**.
+- **Enable User Announcement**.
+- **Enable Message Reading**.
+- **Own Messages/Announcements**: `None` / `Messages` / `Announcements` / `Both`.
 
-### TTS Message Sources:
+### TTS Message Sources
 
-- Select from which channels TTS should read messages:
-  - Never
-  - All Channels
-  - Focused Channel
-  - Connected Channel
-  - Focused Server Channels
-  - Connected Server Channels
-- Set when to ignore TTS while in a voice channel (None / Subscribed / Focused+Connected / All)
-- Subscribe/Unsubscribe from servers (guilds) and channels (checkbox on right-click)
+- **Channels where TTS should Read**: `Never` / `All Channels` / `Focused Channel` / `Connected Channel` / `Focused Server Channels` / `Connected Server Channels`.
+- **Ignore TTS when in Voice Channel**: `None` / `Subscribed` / `Focused/Connected` / `All`.
+- **Subscribed Channels**: unsubscribe from saved channels.
+- **Subscribed Servers**: unsubscribe from saved servers.
 
-### Message Reading Settings:
+### Message Reading Settings
 
-- Set which channels should prepend server/channel name (None / Subscribed / Focused+Connected / All)
-- Prepend/Not Prepend Server name before reading messages
-- Prepend/Not Prepend Channel name before reading messages
-- Prepend/Not Prepend Usernames before reading messages
-- Set which name should be read for users (Default / Username / Display Name / Friend Name / Server Name)
-- Set how URLs should be read (Remove / Domain Only / Substitute with "URL" / Keep)
-- Enable/Disable reading message spoilers
+- **Channel Info Reading**: `None` / `Subscribed` / `Focused/Connected` / `All`.
+- **Enables Prepending Server Name Before Messages Reading**.
+- **Enables Prepending Channel Name Before Messages Reading**.
+- **Enables Prepending Usernames Before Messages Reading**.
+- **Usernames Reading**: `Default` / `Username` / `Display Name` / `Friend Name` / `Server Name`.
+- **Message Links Reading**: `Remove Links` / `Read Only Domain` / `Sobstitute With word URL` / `Keep URL`.
+- **Enables Reading Messages Spoilers**.
 
-### TTS Voice Source:
+### TTS Voice Source
 
-- Choose the TTS source
-- Choose the voice for TTS
-- Set StreamElements API Key (required for StreamElements source)
+- **TTS Source**: [`Discord`](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis) / [`StreamElements`](https://api.streamelements.com/kappa/v2/speech) / [`TikTok`](https://tiktok-tts.weilnet.workers.dev/api/generation).
+- **Voice for TTS**: voices available for the selected source.
+- **StreamElements API Key**: required for StreamElements; use your [Overlay Token](https://streamelements.com/dashboard/account/channels).
 
-Sources Available:
+### Message Block Filters
 
-- Discord Default TTS https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis
-- Streamelements API (About 206 Voices) https://api.streamelements.com/kappa/v2/speech
-- Some TikTok voices https://tiktok-tts.weilnet.workers.dev/api/generation
+- **Muted Users**: unmute saved users.
+- **Block Blocked Users**.
+- **Block Ignored Users**.
+- **Block Not Friend Users**.
+- **Block Muted Channels**.
+- **Block Muted Guilds**.
 
-### TTS Audio Settings:
+### TTS Audio Settings
 
-- Set TTS Volume
-- Set TTS Speech Rate
-- Preview TTS with a test message
+- **TTS Volume**: `0%`–`100%`.
+- **TTS Speech Rate**: `0.1x`–`2x`.
+- **Play TTS Preview**: enter text and play/stop a preview.
+- **Delay Between messages (ms)**: delay in `ms`; synchronous messages only.
 
-### Message Block Filters:
+### Text Replacer
 
-Block messages from:
+- **Rules**: select and remove regex rules.
+- **Add Rule**: add a regex and replacement text.
 
-- Blocked users
-- Ignored users
-- Non-friend users
-- Muted channels
-- Muted servers
-- Muted users (checkbox on right-click)
+### Keybinds
 
-### Other
+- **Toggle TTS**: keyboard shortcut.
 
-- Adjust Volume
-- Select Speech Rate
-- Play an audio preview
-- Select Delay between Messages
-- Set a Keyboard Shortcut to Toggle TTS On/Off (With toast)
+Subscribe to channels/servers and mute users through their context menus. `/tts` plays only in the viewed channel and respects block filters and the `Focused/Connected` voice ignore setting.
