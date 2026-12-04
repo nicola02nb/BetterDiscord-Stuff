@@ -15,6 +15,7 @@ This is a porting for BetterDiscord of a [snippet](https://gist.github.com/aamia
 - **Issue Consent**: required to run quests; set by the warning popup.
 - **Complete Quests Sequentially**: one quest at a time; enabled by default.
 - **Show Quests Badges**: show quest badges when supported.
+- **Quest Menu Filter**: remember and apply your preferred sort order in the Quests menu.
 
 ### Quest Type Filters
 

@@ -1,7 +1,7 @@
 /**
  * @name CompleteDiscordQuest
  * @description A plugin that completes you multiple discord quests in background simultaneously.
- * @version 1.7.16
+ * @version 1.7.17
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -46,6 +46,14 @@ const config = {
                 { type: "switch", id: "farmFractionalPremium", name: "Fractional Premium", note: "Whether to farm fractional premium automatically.", value: true },
             ]
         },
+        {
+            type: "dropdown", id: "questMenuFilter", name: "Quest Menu Filter", note: "The default sort order to apply in the quest menu.", value: "recently_enrolled", options: [
+                { label: "Suggested", value: "suggested" },
+                { label: "Most Recent", value: "most_recent" },
+                { label: "Expiring Soon", value: "expiring_soon" },
+                { label: "Started", value: "recently_enrolled" },
+            ]
+        },
     ]
 };
 function getSetting(key) {
@@ -57,13 +65,14 @@ const path = require("path");
 const { Webpack, Data, UI, Patcher, DOM, React, Components, Plugins, Net, Logger } = BdApi;
 const { Filters, Stores } = Webpack;
 const { ApplicationStreamingStore, RunningGameStore, ChannelStore, GuildChannelStore } = Stores;
-const [QuestsStore, DiscordModules, RestApi, QuestApplyAction, QuestLocationMap, CountBadge] = Webpack.getBulk(
+const [QuestsStore, DiscordModules, RestApi, QuestApplyAction, QuestLocationMap, CountBadge, NavigationUtils] = Webpack.getBulk(
     { filter: Filters.byKeys("getQuest"), searchExports: true },
     { filter: Filters.byKeys("subscribe", "dispatch"), searchExports: true },
     { filter: m => typeof m === "object" && m !== null && m.del && m.put, searchExports: true },
     { filter: Filters.byStrings('type:"QUESTS_ENROLL_BEGIN"'), searchExports: true },
     { filter: Filters.byKeys("QUEST_HOME_DESKTOP", "11"), searchExports: true },
-    { filter: Filters.byStrings("renderBadgeCount", "disableColor"), searchExports: true }
+    { filter: Filters.byStrings("renderBadgeCount", "disableColor"), searchExports: true },
+    { filter: Filters.bySource("Routing/Utils", "transitionTo - Transitioning to") }
 );
 
 const QuestButtonWithKey = [...(Webpack.getWithKey(Filters.byStrings("focusProps:", "interactiveClassName:"), { searchExports: true }) ?? [])];
@@ -73,7 +82,24 @@ const taskSettings = {
     STREAM_ON_DESKTOP: "farmStreamOnDesktop", PLAY_ACTIVITY: "farmPlayActivity",
     WATCH_VIDEO_ON_MOBILE: "farmVideos"
 };
+const questSortValues = new Set(["suggested", "most_recent", "expiring_soon", "recently_enrolled"]);
 const { Tooltip, Flex } = Components;
+
+function getNavigationHistory() {
+    if (!NavigationUtils || typeof NavigationUtils !== "object") return undefined;
+    for (const value of Object.values(NavigationUtils)) {
+        if (typeof value !== "function" || value.length !== 0) continue;
+        const src = Function.prototype.toString.call(value).trim();
+        if (!/^(?:function\s*\(\s*\)\s*\{\s*return\s+[$\w]+\s*;?\s*\}|\(\s*\)\s*=>\s*[$\w]+)$/.test(src)) continue;
+        try {
+            const candidate = value();
+            if (candidate && typeof candidate.listen === "function" && typeof candidate.replace === "function" && candidate.location) {
+                return candidate;
+            }
+        } catch {}
+    }
+    return undefined;
+}
 
 module.exports = class BasePlugin {
     constructor(meta) {
@@ -99,6 +125,8 @@ module.exports = class BasePlugin {
         this.enrollingQuests = new Set();
         this.ignoredQuests = new Set();
         this.running = false;
+        this.navigationHistory = null;
+        this.unlistenHistory = null;
     }
 
     initSettings(settings = config.settings) {
@@ -129,6 +157,9 @@ module.exports = class BasePlugin {
                             this.stopCompletingAll();
                         }
                         this.updateQuests();
+                        break;
+                    case "questMenuFilter":
+                        this.syncQuestMenuSort(this.navigationHistory?.location, true);
                         break;
                     default:
                         this.updateQuests();
@@ -386,6 +417,24 @@ module.exports = class BasePlugin {
             Logger.error(this.meta.name, "Failed to patch the Direct Messages Quests link", err);
         }
 
+        this.navigationHistory = getNavigationHistory();
+        if (this.navigationHistory) {
+            this.unlistenHistory = this.navigationHistory.listen(location => {
+                try {
+                    this.syncQuestMenuSort(location);
+                } catch (err) {
+                    Logger.warn(this.meta.name, "Failed to sync quest menu sort", err);
+                }
+            });
+            try {
+                this.syncQuestMenuSort(this.navigationHistory.location);
+            } catch (err) {
+                Logger.warn(this.meta.name, "Failed to apply initial quest menu sort", err);
+            }
+        } else {
+            Logger.warn(this.meta.name, "Could not find Discord navigation history; quest menu sorting is unavailable.");
+        }
+
         QuestsStore.addChangeListener(this.handleUpdateQuests);
         this.updateQuests();
     }
@@ -422,10 +471,44 @@ module.exports = class BasePlugin {
         return decorated;
     }
 
+    syncQuestMenuSort(location, forceApply = false) {
+        const history = this.navigationHistory;
+        if (!history || !location) return;
+        const pathname = typeof location.pathname === "string" ? location.pathname.split(/[?#]/)[0] : "";
+        if (pathname !== "/quest-home" && pathname !== "/quests") return;
+
+        const params = new URLSearchParams(location.search ?? "");
+        if (params.has("quest_id") || location.hash) return;
+
+        const currentSort = params.get("sort");
+        if (!forceApply && currentSort && questSortValues.has(currentSort)) {
+            if (this.settings.questMenuFilter !== currentSort) {
+                this.settings.questMenuFilter = currentSort;
+            }
+            return;
+        }
+
+        const desiredSort = questSortValues.has(this.settings.questMenuFilter)
+            ? this.settings.questMenuFilter
+            : "recently_enrolled";
+        if (currentSort === desiredSort) return;
+
+        params.set("sort", desiredSort);
+        history.replace({
+            pathname: location.pathname,
+            search: `?${params.toString()}`,
+            hash: location.hash,
+            state: location.state
+        });
+    }
+
     stop() {
         this.running = false;
         this.generation = (this.generation ?? 0) + 1;
         clearTimeout(this.updateTimer);
+        this.unlistenHistory?.();
+        this.unlistenHistory = null;
+        this.navigationHistory = null;
         QuestsStore?.removeChangeListener(this.handleUpdateQuests);
         this.stopAllFarming();
         Patcher.unpatchAll(this.meta.name);
