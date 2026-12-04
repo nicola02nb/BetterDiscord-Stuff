@@ -1,7 +1,7 @@
 /**
  * @name ShortcutScreenshareScreen
  * @description Screenshare screen from keyboard shortcut when no game is running
- * @version 2.0.3
+ * @version 2.0.4
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -9,6 +9,7 @@
  */
 const config = {
     changelog: [
+        { title: "Bug Fix", type: "fixed", items: ["Fixed black game streams started with the Stream Game keybind before using Discord's share dialog."] },
         //{ title: "", type: "added", items: [""] },
         //{ title: "Bug Fix", type: "fixed", items: [""] },
         //{ title: "Improvements", type: "improved", items: [""] },
@@ -235,7 +236,7 @@ module.exports = class ShortcutScreenshareScreen {
             const runningGame = RunningGameStore.getVisibleGame();
             sources = []; // exeName
             if (runningGame) {
-                sources.push(runningGame);
+                sources.push({ ...runningGame, id: undefined });
             }
         }
         sources = sources.map(source => ({ audioSourceId: source?.audioSourceId, exeName: source?.exeName, id: source?.id, name: source?.name, pid: source?.pid, sourceId: source?.sourceId }));
