@@ -1,5 +1,11 @@
 > [!CAUTION]
-> ⚠️ As of April 7th 2026, Discord has expressed their intent to crack down on automating quest completion. Use at your own risk; automated completion may be flagged.
+> As of August 26th 2026, Discord has started suspending quest access of people caught automating quest completion.
+>
+> Some users have received the following system message:
+>
+> <img width="1091" height="238" alt="image" src="https://gist.github.com/user-attachments/assets/98474d24-3985-4986-b0f3-09fa254f4cf6" />
+>
+> There isn't much I can do to make the script undetected, so use it at your own risk, as you WILL get flagged by doing so.
 
 # CompleteDiscordQuest for BetterDiscord
 

@@ -268,7 +268,7 @@ module.exports = class BasePlugin {
             return true;
         }
 
-        const warningImage = "https://private-user-images.githubusercontent.com/61830443/576115740-db4c7641-dd57-412e-a625-f39a363f2138.png?jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmF3LmdpdGh1YnVzZXJjb250ZW50LmNvbSIsImtleSI6ImtleTUiLCJleHAiOjE3NzU3NTU2ODIsIm5iZiI6MTc3NTc1NTM4MiwicGF0aCI6Ii82MTgzMDQ0My81NzYxMTU3NDAtZGI0Yzc2NDEtZGQ1Ny00MTJlLWE2MjUtZjM5YTM2M2YyMTM4LnBuZz9YLUFtei1BbGdvcml0aG09QVdTNC1ITUFDLVNIQTI1NiZYLUFtei1DcmVkZW50aWFsPUFLSUFWQ09EWUxTQTUzUFFLNFpBJTJGMjAyNjA0MDklMkZ1cy1lYXN0LTElMkZzMyUyRmF3czRfcmVxdWVzdCZYLUFtei1EYXRlPTIwMjYwNDA5VDE3MjMwMlomWC1BbXotRXhwaXJlcz0zMDAmWC1BbXotU2lnbmF0dXJlPTA1Y2U4OGQwMmU0ZDQ5NDI3MGIxYmE2NzJmYWM0ZDQ2YzQwY2MzMDliODcwMWU4ZGEwYzE0MGY1MDQ4OTRiMjAmWC1BbXotU2lnbmVkSGVhZGVycz1ob3N0In0.K_KZqZVWVIxsm6ttD_iBCp1Yrz34A35xw5vdqlurNsc";
+        const warningImage = "https://gist.github.com/user-attachments/assets/98474d24-3985-4986-b0f3-09fa254f4cf6";
 
         return await new Promise(resolve => {
             UI.showConfirmationModal(
@@ -283,9 +283,15 @@ module.exports = class BasePlugin {
                         width: "100%"
                     }
                 },
+                React.createElement("div", null,
+                    "As of August 26th 2026, Discord has started suspending quest access of people caught automating quest completion.",
+                    React.createElement("br"),
+                    React.createElement("br"),
+                    "Some users have received the following system message:"
+                ),
                 React.createElement("img", {
                     src: warningImage,
-                    alt: "Warning",
+                    alt: "Discord system message about quest access suspension",
                     style: {
                         width: "100%",
                         maxWidth: "420px",
@@ -295,13 +301,7 @@ module.exports = class BasePlugin {
                     }
                 }),
                 React.createElement("div", null,
-                    "As of April 7th 2026, Discord has expressed their intent to crack down on automating quest completion.",
-                    React.createElement("br"),
-                    React.createElement("br"),
-                    "Some users have received the following system message:",
-                    React.createElement("br"),
-                    React.createElement("br"),
-                    "There isn't much I can do to make the script undetected, so use it at your own risk, as you most likely WILL get flagged by doing so."
+                    "There isn't much I can do to make the script undetected, so use it at your own risk, as you WILL get flagged by doing so."
                 )),
                 {
                     confirmText: "Yes, keep using plugin",
