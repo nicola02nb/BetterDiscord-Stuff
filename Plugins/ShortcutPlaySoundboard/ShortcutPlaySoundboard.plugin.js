@@ -1,7 +1,7 @@
 /**
  * @name ShortcutPlaySoundboard
  * @description Play soundboards sounds from keyboard shortcuts.
- * @version 1.0.1
+ * @version 1.0.2
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -9,6 +9,8 @@
  */
 const config = {
     changelog: [
+        { title: "Bug Fix", type: "fixed", items: ["Fixed the shortcut modal crashing when formatting keybinds."] },
+        { title: "Bug Fix", type: "fixed", items: ["Updated soundboard action lookups to fix startup on current Discord versions."] },
         //{ title: "New Features", type: "added", items: [""] },
         //{ title: "Bug Fix", type: "fixed", items: [""] },
         //{ title: "Improvements", type: "improved", items: [""] },
@@ -26,24 +28,21 @@ function getSetting(key) {
 
 const { ContextMenu, Webpack, UI, Data, React, Components, DOM, Patcher, Utils } = BdApi;
 const { Button, Flex, Text, Tooltip, SettingItem, DropdownInput } = Components;
-const { Filters } = Webpack;
-
-const [RTCConnectionStore, SoundboardStore, MediaEngineStore, KeyboardIcon] = Webpack.getBulk(
-    { filter: Filters.byStoreName("RTCConnectionStore") },
-    { filter: Filters.byStoreName("SoundboardStore") },
-    { filter: Filters.byStoreName("MediaEngineStore") },
-    { filter: Filters.byStrings("evenodd", "M4 4a3 3 0 0 0-3"), searchExports: true }
+const { Filters, Stores } = Webpack;
+const { RTCConnectionStore, SoundboardStore, MediaEngineStore } = Stores;
+const [BinIcon, KeyboardIcon] = Webpack.getBulk(
+    { filter: Filters.byStrings("M14.25 1c.41 0"), searchExports: true },
+    { filter: Filters.byStrings("M4 4a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h16a3 3 0 0 0"), searchExports: true }
 );
-const SendSoundboardSoundModule = Webpack.getBySource(".SOUNDBOARD),", "__OVERLAY__,")
-const SendSoundboardSoundKey = Object.keys(SendSoundboardSoundModule).find(key => {
-    const funcStr = SendSoundboardSoundModule[key].toString();
-    return funcStr.includes(".SOUNDBOARD),") && funcStr.includes("__OVERLAY__,");
-});
-const FetchSoundboardSoundsModule = Webpack.getBySource("OVERLAY_SOUNDBOARD_SOUNDS_FETCH_REQUEST", "EXPRESSION_PICKER_SOUNDBOARD_SOUNDS_LOADED");
-const FetchSoundboardSoundsKey = Object.keys(FetchSoundboardSoundsModule).find(key => {
-    const funcStr = FetchSoundboardSoundsModule[key].toString();
-    return funcStr.includes("OVERLAY_SOUNDBOARD_SOUNDS_FETCH_REQUEST") && funcStr.includes("EXPRESSION_PICKER_SOUNDBOARD_SOUNDS_LOADED");
-});
+
+// Resolve actions when needed because Discord can load their modules after the plugin.
+function getSendSoundboardSound() {
+    return Webpack.getModule(Filters.byStrings("SEND_SOUNDBOARD_SOUND", "SOUNDBOARD_TRACK_USAGE"), { searchExports: true });
+}
+
+function getFetchSoundboardSounds() {
+    return Webpack.getModule(Filters.byStrings("OVERLAY_SOUNDBOARD_SOUNDS_FETCH_REQUEST", "EXPRESSION_PICKER_SOUNDBOARD_SOUNDS_LOADED"), { searchExports: true });
+}
 
 
 let shortcutIdCounter = 4000;
@@ -106,7 +105,7 @@ module.exports = class ShortcutScreenshareScreen {
                     setSelectedOption("");
                     this.updateKeybind(selectedOption, []);
                 }
-            }, React.createElement(BinIcon))
+            }, React.createElement(BinIcon, { color: "#fff" }))
         );
     };
 
@@ -184,8 +183,13 @@ module.exports = class ShortcutScreenshareScreen {
 
     async fetchSoundboardSounds() {
         if (!SoundboardStore.hasFetchedAllSounds()) {
+            const fetchSounds = getFetchSoundboardSounds();
+            if (!fetchSounds) {
+                this.showToast("Soundboard sounds are not available yet. Open Discord's soundboard and try again.", "error");
+                return;
+            }
             this.showToast("Fetching soundboard sounds...", "info");
-            await FetchSoundboardSoundsModule[FetchSoundboardSoundsKey]();
+            await fetchSounds();
         }
     }
 
@@ -209,14 +213,19 @@ module.exports = class ShortcutScreenshareScreen {
             this.showToast("Please wait before playing another sound.", "warning");
             return;
         }
-        this.lastSendTime = currentTime;
+        const sendSound = getSendSoundboardSound();
+        if (!sendSound) {
+            this.showToast("Soundboard playback is not available yet. Open Discord's soundboard and try again.", "error");
+            return;
+        }
         const locations = [
             "rtc panel",
             "soundboard button",
             "soundboard popout",
             "soundboard favorites section"
         ];
-        SendSoundboardSoundModule[SendSoundboardSoundKey](sound, channelId, locations, 1);
+        sendSound(sound, channelId, locations, 1);
+        this.lastSendTime = currentTime;
         this.showToast(`Playing sound: ${sound.name} ${sound.emojiName}`, "success");
     }
 
@@ -263,7 +272,7 @@ module.exports = class ShortcutScreenshareScreen {
         const buttonSetShortcut = ContextMenu.buildItem({
             type: "button",
             label: "Set Shortcut",
-            icon: KeyboardIcon,
+            leadingAccessory: { type: "icon", icon: KeyboardIcon },
             action: () => {
                 const sound = props.sound;
                 if (sound) {
@@ -272,15 +281,16 @@ module.exports = class ShortcutScreenshareScreen {
                             id: `shortcut-soundboard-${sound.soundId}`,
                             name: "Set Shortcut",
                             note: "Set the keyboard shortcut to play this soundboard sound.",
-                            inline: true
-                        },
-                            React.createElement(ReadKeybind, {
+                            inline: true,
+                            divider: false,
+                            children: React.createElement(ReadKeybind, {
                                 id: `shortcut-soundboard-${sound.soundId}`,
                                 value: this.soundsMap.get(sound.soundId)?.keys || [],
                                 onChange: (category, id, keys) => {
                                     this.updateKeybind(sound.soundId, keys);
                                 }
-                            })),
+                            })
+                        }),
                     ));
                 }
             }
@@ -293,15 +303,10 @@ module.exports = class ShortcutScreenshareScreen {
 }
 
 const DiscordUtils = DiscordNative.nativeModules.requireModule("discord_utils");
-const keycodesToStringModule = Webpack.getBySource(".map(", ".KEYBOARD_KEY", ".KEYBOARD_MODIFIER_KEY", ".MOUSE_BUTTON", ".GAMEPAD_BUTTON");
-const keycodesToStringKey = Object.keys(keycodesToStringModule).find(key => {
-    const funcStr = keycodesToStringModule[key].toString();
-    return funcStr.includes(".join(\"+\")");
-});
-const keycodesToString = keycodesToStringModule[keycodesToStringKey];
-const BinIconModule = Webpack.getBySource("M14.25 1c.41 0");
-const BinIcon = BinIconModule[Object.keys(BinIconModule)[0]];
-
+// Device-type checks live in a separate helper; match the display formatter itself.
+const keycodesToString = Webpack.getModule(Filters.byStrings(
+    "Mac OS X", '.join(" + ")', '.join("+")', ".toUpperCase()"
+), { searchExports: true });
 function registerKeybind(id, keys, callback) {
     unregisterKeybind(id);
     if (Array.isArray(keys) && keys.length > 0) {
@@ -397,7 +402,7 @@ function ReadKeybind({ id, value, onChange, disabled }) {
                             onClick: handleClear, onMouseDown: e => e.preventDefault(),
                             disabled: keys.length === 0 || disabled,
                             title: "Clear Keybind"
-                        }, React.createElement(BinIcon, null))
+                        }, React.createElement(BinIcon, { color: "#fff" }))
                     ]
                 )
             )

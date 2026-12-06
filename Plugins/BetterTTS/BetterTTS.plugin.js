@@ -1,7 +1,7 @@
 /**
  * @name BetterTTS
  * @description A plugin that allows you to play a custom TTS when a message is received.
- * @version 2.18.6
+ * @version 2.18.7
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -622,7 +622,7 @@ module.exports = class BetterTTS {
         const buttonAnnounceUser = ContextMenu.buildItem({
             type: "button",
             label: "Speak Announcement",
-            icon: listenIcon,
+            leadingAccessory: { type: "icon", icon: listenIcon },
             action: () => {
                 const guildId = SelectedGuildStore.getGuildId();
                 const username = this.getUserName(userId, guildId);
