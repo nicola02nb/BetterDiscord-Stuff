@@ -38,4 +38,4 @@ This is a porting for BetterDiscord of a [snippet](https://gist.github.com/aamia
 - **Virtual Currency (Orbs)**.
 - **Fractional Premium**.
 
-Desktop play/stream quests require the desktop app. Streaming requires sharing a window in voice with another participant; activities require an available voice channel. Enrolled quests are checked at startup. Failed or stalled quests may be skipped until restart. Streaming quests always run one at a time.
+Desktop play/stream quests require the desktop app. Streaming requires sharing a window in voice with another participant; activities require an available voice channel. Enrolled quests are checked at startup. Failed or stalled quests may be skipped until restart (stalled stream quests resume automatically when you start streaming or a viewer joins). Streaming quests always run one at a time.
