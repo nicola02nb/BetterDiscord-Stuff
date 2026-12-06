@@ -21,6 +21,8 @@ This is a porting for BetterDiscord of a [snippet](https://gist.github.com/aamia
 - **Issue Consent**: required to run quests; set by the warning popup.
 - **Complete Quests Sequentially**: one quest at a time; enabled by default.
 - **Show Quests Badges**: show quest badges when supported.
+- **Pause Game Quests While Playing**: pause Play On Desktop quests while a real game is running so your Discord game status is not overwritten; disabled by default.
+- **Notify On Quest Complete**: show a notification when a quest finishes and is ready to claim; enabled by default.
 - **Quest Menu Filter**: remember and apply your preferred sort order in the Quests menu.
 
 ### Quest Type Filters
