@@ -1,7 +1,7 @@
 /**
  * @name CompleteDiscordQuest
  * @description A plugin that completes you multiple discord quests in background simultaneously.
- * @version 1.7.17
+ * @version 1.7.18
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -111,7 +111,8 @@ module.exports = class BasePlugin {
             },
             set: (_target, key, value) => {
                 Data.save(this.meta.name, key, value);
-                getSetting(key).value = value;
+                const setting = getSetting(key);
+                if (setting) setting.value = value;
                 return true;
             }
         });
@@ -239,7 +240,7 @@ module.exports = class BasePlugin {
                 label: "Update",
                 onClick: async (e) => {
                     try {
-                        await new Promise(r => fs.writeFile(path.join(Plugins.folder, `${this.meta.name}.plugin.js`), remoteFile, r));
+                        await fs.promises.writeFile(path.join(Plugins.folder, `${this.meta.name}.plugin.js`), remoteFile);
                     } catch (err) {
                         UI.showToast("An error occurred when trying to download the update!", { type: "error", forceShow: true });
                         Logger.error(this.meta.name, err);
@@ -650,11 +651,11 @@ module.exports = class BasePlugin {
         });
     }
 
-    async postForJob(job, url, body) {
+    async requestForJob(job, method, url, body) {
         let delay = 5000;
         while (this.isJobActive(job)) {
             try {
-                const res = await RestApi.post({ url, body });
+                const res = await RestApi[method](body === undefined ? { url } : { url, body });
                 return this.isJobActive(job) ? res : undefined;
             } catch (err) {
                 if (!this.isJobActive(job)) return;
@@ -717,7 +718,7 @@ module.exports = class BasePlugin {
                 while (done < target) {
                     const step = Math.min(7, target - done);
                     if (!await this.waitForJob(job, step * 1000)) return;
-                    const res = await this.postForJob(job, `/quests/${quest.id}/video-progress`, {
+                    const res = await this.requestForJob(job, "post", `/quests/${quest.id}/video-progress`, {
                         timestamp: Math.min(target, done + step + Math.random())
                     });
                     if (!res) return;
@@ -725,11 +726,11 @@ module.exports = class BasePlugin {
                     completed = res.body?.completed_at != null;
                     if (completed) break;
                 }
-                if (!completed && !await this.postForJob(job, `/quests/${quest.id}/video-progress`, { timestamp: target })) return;
+                if (!completed && !await this.requestForJob(job, "post", `/quests/${quest.id}/video-progress`, { timestamp: target })) return;
                 this.finishJob(job, true);
             } else if (taskName === "PLAY_ON_DESKTOP") {
-                const res = await RestApi.get({ url: `/applications/public?application_ids=${applicationId}` });
-                if (!this.isJobActive(job)) return;
+                const res = await this.requestForJob(job, "get", `/applications/public?application_ids=${applicationId}`);
+                if (!res) return;
                 const app = res.body?.[0];
                 if (!app?.name) throw new Error("Application details were not returned by Discord.");
                 const exeName = app.executables?.find(x => x.os === "win32")?.name?.replace(">", "")
@@ -761,12 +762,12 @@ module.exports = class BasePlugin {
                 if (!channelId) throw new Error("No private or guild voice channel is available for this activity quest.");
                 const streamKey = `call:${channelId}:1`;
                 while (this.isJobActive(job)) {
-                    const res = await this.postForJob(job, `/quests/${quest.id}/heartbeat`, { stream_key: streamKey, terminal: false });
+                    const res = await this.requestForJob(job, "post", `/quests/${quest.id}/heartbeat`, { stream_key: streamKey, terminal: false });
                     if (!res) return;
                     const progress = Number(res.body?.progress?.PLAY_ACTIVITY?.value);
                     if (!Number.isFinite(progress)) throw new Error("Discord returned no activity progress.");
                     if (progress >= target) {
-                        if (!await this.postForJob(job, `/quests/${quest.id}/heartbeat`, { stream_key: streamKey, terminal: true })) return;
+                        if (!await this.requestForJob(job, "post", `/quests/${quest.id}/heartbeat`, { stream_key: streamKey, terminal: true })) return;
                         this.finishJob(job, true);
                         break;
                     }
@@ -783,7 +784,7 @@ module.exports = class BasePlugin {
     questsStatus() {
         const availableQuests = [...QuestsStore.quests.values()];
         return availableQuests.reduce((acc, x) => {
-            if (new Date(x.config.expiresAt).getTime() < Date.now()) {
+            if (new Date(x.config?.expiresAt).getTime() < Date.now()) {
                 acc.expired++;
             } else if (x.userStatus?.claimedAt) {
                 acc.claimed++;
