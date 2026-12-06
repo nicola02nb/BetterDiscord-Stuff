@@ -1,7 +1,7 @@
 /**
  * @name CompleteDiscordQuest
  * @description A plugin that completes you multiple discord quests in background simultaneously.
- * @version 1.7.18
+ * @version 1.7.19
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -118,6 +118,7 @@ module.exports = class BasePlugin {
         });
 
         this.handleUpdateQuests = this.updateQuests.bind(this);
+        this.handleStreamingChange = this.onStreamingChange.bind(this);
 
         this.completingQuests = new Map();
         this.fakeGames = new Map();
@@ -125,9 +126,12 @@ module.exports = class BasePlugin {
         this.jobs = new Map();
         this.enrollingQuests = new Set();
         this.ignoredQuests = new Set();
+        this.stalledStreamQuests = new Set();
         this.running = false;
         this.navigationHistory = null;
         this.unlistenHistory = null;
+        this.wasStreaming = false;
+        this.lastStreamViewerCount = 0;
     }
 
     initSettings(settings = config.settings) {
@@ -436,6 +440,13 @@ module.exports = class BasePlugin {
             Logger.warn(this.meta.name, "Could not find Discord navigation history; quest menu sorting is unavailable.");
         }
 
+        const activeStream = ApplicationStreamingStore?.getCurrentUserActiveStream?.();
+        this.wasStreaming = Boolean(activeStream);
+        this.lastStreamViewerCount = activeStream && typeof ApplicationStreamingStore?.getViewerIds === "function"
+            ? (ApplicationStreamingStore.getViewerIds(activeStream)?.length ?? 0)
+            : 0;
+        ApplicationStreamingStore?.addChangeListener?.(this.handleStreamingChange);
+
         QuestsStore.addChangeListener(this.handleUpdateQuests);
         this.updateQuests();
     }
@@ -503,6 +514,26 @@ module.exports = class BasePlugin {
         });
     }
 
+    onStreamingChange() {
+        if (!this.running) return;
+        const activeStream = ApplicationStreamingStore?.getCurrentUserActiveStream?.();
+        const isStreaming = Boolean(activeStream);
+        const viewerCount = activeStream && typeof ApplicationStreamingStore?.getViewerIds === "function"
+            ? (ApplicationStreamingStore.getViewerIds(activeStream)?.length ?? 0)
+            : 0;
+        const shouldResume = (isStreaming && !this.wasStreaming)
+            || (isStreaming && viewerCount > 0 && this.lastStreamViewerCount === 0);
+        this.wasStreaming = isStreaming;
+        this.lastStreamViewerCount = viewerCount;
+        if (shouldResume && this.stalledStreamQuests.size > 0) {
+            for (const id of this.stalledStreamQuests) {
+                this.ignoredQuests.delete(id);
+            }
+            this.stalledStreamQuests.clear();
+            this.scheduleQuestUpdate();
+        }
+    }
+
     stop() {
         this.running = false;
         this.generation = (this.generation ?? 0) + 1;
@@ -510,6 +541,9 @@ module.exports = class BasePlugin {
         this.unlistenHistory?.();
         this.unlistenHistory = null;
         this.navigationHistory = null;
+        ApplicationStreamingStore?.removeChangeListener?.(this.handleStreamingChange);
+        this.wasStreaming = false;
+        this.lastStreamViewerCount = 0;
         QuestsStore?.removeChangeListener(this.handleUpdateQuests);
         this.stopAllFarming();
         Patcher.unpatchAll(this.meta.name);
@@ -519,6 +553,7 @@ module.exports = class BasePlugin {
     stopAllFarming() {
         this.stopCompletingAll();
         this.enrollingQuests.clear();
+        this.stalledStreamQuests.clear();
 
         if (this.fakeGames.size > 0) {
             const removedGames = Array.from(this.fakeGames.values());
@@ -685,7 +720,12 @@ module.exports = class BasePlugin {
         const timer = setInterval(() => {
             if (!this.isJobActive(job)) this.finishJob(job);
             else if (Date.now() - lastUpdate > 120000) {
-                Logger.warn(this.meta.name, `No progress for ${job.quest.id}; skipping until the plugin is restarted.`);
+                if (job.taskName === "STREAM_ON_DESKTOP") {
+                    this.stalledStreamQuests.add(job.quest.id);
+                    Logger.warn(this.meta.name, `No progress for ${job.quest.id}; skipping until you start streaming or restart the plugin.`);
+                } else {
+                    Logger.warn(this.meta.name, `No progress for ${job.quest.id}; skipping until the plugin is restarted.`);
+                }
                 this.finishJob(job, true);
             }
         }, 10000);
