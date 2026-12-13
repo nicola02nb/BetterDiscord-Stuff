@@ -1,7 +1,7 @@
 /**
  * @name VoiceUserButtons
  * @description Quickly open DMs, mute, or deafen users from the voice-call panel.
- * @version 1.0.0
+ * @version 1.0.1
  * @author nicola02nb omaw
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -10,6 +10,7 @@
 
 const config = {
     changelog: [
+        { title: "Improvements", type: "improved", items: ["Updated the DM, mute, and deafen buttons with filled icons."] },
         { title: "New Features", type: "added", items: ["Added DM, mute, and deafen controls for voice user rows."] }
     ],
     settings: [
@@ -45,11 +46,81 @@ const { MediaEngineStore, SoundboardStore, UserStore } = Stores;
 const voiceUserRowSelector = '[class^="voiceUser_"], [class*=" voiceUser_"]';
 const voiceUserContentSelector = ':scope > [class^="content_"], :scope > [class*=" content_"]';
 
-const iconPaths = {
-    chat: "M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.5-3.5A8.5 8.5 0 1 1 21 11.5Z",
-    mute: "M9 10V5a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0Zm-3 0a6 6 0 0 0 12 0m-6 6v5m-3 0h6",
-    deafen: "M4 13v-2a8 8 0 0 1 16 0v2M4 13h3v7H6a2 2 0 0 1-2-2v-5Zm16 0h-3v7h1a2 2 0 0 0 2-2v-5Z"
-};
+function ChatIcon({ className, width = 24, height = width }) {
+    return React.createElement("svg", {
+        className, width, height, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": true
+    }, React.createElement("path", {
+        d: "M12 22a10 10 0 1 0-8.45-4.64c.13.19.11.44-.04.61l-2.06 2.37A1 1 0 0 0 2.2 22H12Z"
+    }));
+}
+
+function MuteIcon({ className, width = 24, height = width, active }) {
+    const maskId = React.useId();
+    return React.createElement("svg", {
+        className, width, height, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": true
+    },
+        active && React.createElement("mask", { id: maskId, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: 24, height: 24 },
+            React.createElement("rect", { width: 24, height: 24, fill: "white" }),
+            React.createElement("path", {
+                fill: "black",
+                d: `M19.249 0.512 L0.628 19.27
+                    C0.628 19.27 -1.93 21.969 0.045 23.954
+                    C2.2 26.12 4.787 23.402 4.787 23.402 L23.408 4.644
+                    C23.408 4.644 26.72 1.36 24.649 -0.622
+                    C22.591 -2.591 19.249 0.512 19.249 0.512 Z`
+            }),
+            React.createElement("rect", { x: 17.68, y: 8.2, width: 2.24, height: 2.96, fill: "white" })
+        ),
+        React.createElement("g", { mask: active ? `url(#${maskId})` : undefined },
+            React.createElement("path", {
+                d: `M16 5.96 C16 3.751 14.209 1.96 12 1.96 C9.791 1.96 8 3.751 8 5.96 L8 9.92
+                    C8 12.129 9.791 13.92 12 13.92 C14.209 13.92 16 12.129 16 9.92 Z`
+            }),
+            React.createElement("path", {
+                d: "M19 9.92 C19 13.786 15.866 16.92 12 16.92 C8.134 16.92 5 13.786 5 9.92",
+                fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round"
+            }),
+            React.createElement("rect", { x: 11, y: 16.42, width: 2, height: 5, rx: 0.5 }),
+            React.createElement("rect", { x: 8, y: 19.92, width: 8, height: 2, rx: 1 })
+        ),
+        active && React.createElement("path", {
+            d: "M2 22 L22 2", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round"
+        })
+    );
+}
+
+function DeafenIcon({ className, width = 24, height = width, active }) {
+    const maskId = React.useId();
+    return React.createElement("svg", {
+        className, width, height, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": true
+    },
+        active && React.createElement("mask", { id: maskId, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: 24, height: 24 },
+            React.createElement("rect", { width: 24, height: 24, fill: "white" }),
+            React.createElement("path", {
+                fill: "black",
+                d: `M19.539 0.052 L0.173 19.561
+                    C0.173 19.561 -2.487 22.368 -0.433 24.433
+                    C1.808 26.685 4.499 23.858 4.499 23.858 L23.864 4.35
+                    C23.864 4.35 27.309 0.934 25.155 -1.127
+                    C23.015 -3.175 19.539 0.052 19.539 0.052 Z`
+            })
+        ),
+        React.createElement("path", {
+            fillRule: "evenodd", clipRule: "evenodd", mask: active ? `url(#${maskId})` : undefined,
+            d: `M3.68 12 C3.68 7.405 7.405 3.68 12 3.68 C16.595 3.68 20.32 7.405 20.32 12
+                C20.32 12.721 20.272 13.414 20.168 14.08 L18.24 14.08
+                C17.258 14.08 16.334 14.543 15.744 15.328 L13.692 18.063
+                C13.204 18.714 13.077 19.567 13.356 20.331 C13.965 22.005 16.042 22.999 17.701 21.797
+                C21.193 19.269 22.4 15.815 22.4 12 C22.4 6.256 17.744 1.6 12 1.6 C6.256 1.6 1.6 6.256 1.6 12
+                C1.6 15.815 2.807 19.269 6.299 21.797 C7.958 22.999 10.035 22.005 10.644 20.331
+                C10.923 19.567 10.796 18.714 10.308 18.063 L8.256 15.328
+                C7.666 14.543 6.742 14.08 5.76 14.08 L3.832 14.08 C3.728 13.414 3.68 12.721 3.68 12 Z`
+        }),
+        active && React.createElement("path", {
+            d: "M2 22 L22 2", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round"
+        })
+    );
+}
 
 module.exports = class VoiceUserButtons {
     constructor(meta) {
@@ -91,30 +162,40 @@ module.exports = class VoiceUserButtons {
                 display: inline-flex;
                 flex: 0 0 auto;
                 align-items: center;
-                margin-inline: 4px;
+                margin-inline: 2px;
             }
             .voice-user-buttons-mount:empty {
                 display: none;
+            }
+            @media (hover: hover) {
+                :where(${voiceUserRowSelector}):not(:hover, :focus-visible, :has(:focus-visible)) .voice-user-buttons-mount {
+                    inline-size: 0;
+                    margin-inline: 0;
+                    overflow: clip;
+                    opacity: 0;
+                    pointer-events: none;
+                }
             }
             .voice-user-buttons {
                 display: inline-flex;
                 flex: 0 0 auto;
                 align-items: center;
                 align-self: center;
-                gap: 2px;
                 color: var(--text-default, var(--text-normal, inherit));
             }
             .voice-user-buttons button {
                 display: grid;
                 place-items: center;
-                width: 22px;
+                width: 16px;
                 height: 22px;
                 padding: 0;
                 border: 0;
-                border-radius: 4px;
                 background: transparent;
-                color: inherit;
+                color: var(--channels-default);
                 cursor: pointer;
+            }
+            .voice-user-buttons button + button {
+                margin-inline-start: 1px;
             }
             .voice-user-buttons button:where(:hover:not(:disabled)) {
                 background: var(--background-modifier-hover);
@@ -184,6 +265,11 @@ module.exports = class VoiceUserButtons {
             target.append(host);
             mount = { host, root: ReactDOM.createRoot(host) };
             this.voiceRows.set(row, mount);
+        }
+        else if (target.lastElementChild !== mount.host) {
+            // Discord can append status icons after the controls have mounted.
+            if (typeof target.moveBefore === "function") target.moveBefore(mount.host, null);
+            else target.append(mount.host);
         }
         if (mount.user !== user) {
             mount.user = user;
@@ -257,21 +343,21 @@ module.exports = class VoiceUserButtons {
 
         return React.createElement("div", { className: "voice-user-buttons" },
             settings.showChatButton && React.createElement(this.VoiceButton, {
-                icon: "chat", text: isSelf ? "Navigate to DMs" : `Open DMs with ${name}`, disabled: disabled || !canChat,
+                icon: ChatIcon, text: isSelf ? "Navigate to DMs" : `Open DMs with ${name}`, disabled: disabled || !canChat,
                 onClick: () => isSelf ? this.transitionTo("/users/@me/") : this.channelActions.openPrivateChannel({ recipientIds: [user.id], navigateToChannel: true })
             }),
             settings.showMuteButton && React.createElement(this.VoiceButton, {
-                icon: "mute", text: `${muted ? "Unmute" : "Mute"} ${actionTarget}`, active: muted, disabled: disabled || !canMute,
+                icon: MuteIcon, text: `${muted ? "Unmute" : "Mute"} ${actionTarget}`, active: muted, disabled: disabled || !canMute,
                 onClick: () => isSelf ? this.mediaActions.toggleSelfMute() : this.mediaActions.toggleLocalMute(user.id)
             }),
             settings.showDeafenButton && React.createElement(this.VoiceButton, {
-                icon: "deafen", text: `${deafened ? "Undeafen" : "Deafen"} ${actionTarget}`, active: deafened, disabled: disabled || !canDeafen,
+                icon: DeafenIcon, text: `${deafened ? "Undeafen" : "Deafen"} ${actionTarget}`, active: deafened, disabled: disabled || !canDeafen,
                 onClick: () => isSelf ? this.mediaActions.toggleSelfDeaf() : this.toggleLocalDeafen(user.id)
             })
         );
     };
 
-    VoiceButton = ({ icon, text, disabled, active, onClick }) => {
+    VoiceButton = ({ icon: Icon, text, disabled, active, onClick }) => {
         const button = React.useRef(null);
         const tooltip = React.useRef(null);
 
@@ -307,9 +393,6 @@ module.exports = class VoiceUserButtons {
                 event.stopPropagation();
                 if (this.enabled && !disabled) onClick();
             }
-        }, React.createElement("svg", {
-            width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2,
-            strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true
-        }, React.createElement("path", { d: iconPaths[icon] }), active && React.createElement("path", { d: "M3 3l18 18" })));
+        }, React.createElement(Icon, { width: 16, active }));
     };
 };

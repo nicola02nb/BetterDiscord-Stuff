@@ -1,7 +1,7 @@
 /**
  * @name ShortcutPlaySoundboard
  * @description Play soundboards sounds from keyboard shortcuts.
- * @version 1.0.2
+ * @version 1.0.3
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -9,6 +9,7 @@
  */
 const config = {
     changelog: [
+        { title: "Bug Fix", type: "fixed", items: ["Bundled the shortcut menu and keybind removal icons to prevent rendering errors when Discord changes its icons."] },
         { title: "Bug Fix", type: "fixed", items: ["Fixed the shortcut modal crashing when formatting keybinds."] },
         { title: "Bug Fix", type: "fixed", items: ["Updated soundboard action lookups to fix startup on current Discord versions."] },
         //{ title: "New Features", type: "added", items: [""] },
@@ -30,10 +31,23 @@ const { ContextMenu, Webpack, UI, Data, React, Components, DOM, Patcher, Utils }
 const { Button, Flex, Text, Tooltip, SettingItem, DropdownInput } = Components;
 const { Filters, Stores } = Webpack;
 const { RTCConnectionStore, SoundboardStore, MediaEngineStore } = Stores;
-const [BinIcon, KeyboardIcon] = Webpack.getBulk(
-    { filter: Filters.byStrings("M14.25 1c.41 0"), searchExports: true },
-    { filter: Filters.byStrings("M4 4a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h16a3 3 0 0 0"), searchExports: true }
-);
+
+function BinIcon({ color = "currentColor" }) {
+    return React.createElement("svg", {
+        width: 24, height: 24, viewBox: "0 0 24 24", fill: "none", stroke: color, strokeWidth: 2,
+        strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true
+    }, React.createElement("path", { d: "M5 6h14M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" }));
+}
+
+function KeyboardIcon({ className, width = 24, height = width }) {
+    return React.createElement("svg", {
+        className, width, height, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2,
+        strokeLinecap: "round", "aria-hidden": true
+    },
+        React.createElement("rect", { x: 2, y: 5, width: 20, height: 14, rx: 2 }),
+        React.createElement("path", { d: "M5.5 9h1m3 0h1m3 0h1m3 0h1M5.5 13h1m3 0h1m3 0h1m3 0h1M8 16h8" })
+    );
+}
 
 // Resolve actions when needed because Discord can load their modules after the plugin.
 function getSendSoundboardSound() {

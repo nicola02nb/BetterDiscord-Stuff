@@ -1,7 +1,7 @@
 /**
  * @name ShortcutScreenshareScreen
  * @description Screenshare screen from keyboard shortcut when no game is running
- * @version 2.0.4
+ * @version 2.0.5
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -9,6 +9,7 @@
  */
 const config = {
     changelog: [
+        { title: "Bug Fix", type: "fixed", items: ["Bundled the keybind removal icon to prevent settings errors when Discord changes its icons."] },
         { title: "Bug Fix", type: "fixed", items: ["Fixed black game streams started with the Stream Game keybind before using Discord's share dialog."] },
         //{ title: "", type: "added", items: [""] },
         //{ title: "Bug Fix", type: "fixed", items: [""] },
@@ -418,8 +419,12 @@ const keycodesToStringKey = Object.keys(keycodesToStringModule).find(key => {
     return funcStr.includes(".join(\"+\")");
 });
 const keycodesToString = keycodesToStringModule[keycodesToStringKey];
-const BinIconModule = Webpack.getBySource("M14.25 1c.41 0");
-const BinIcon = BinIconModule[Object.keys(BinIconModule)[0]];
+
+function BinIcon({ className, width = 24, height = width } = {}) {
+    return React.createElement("svg", {
+        className, width, height, viewBox: "0 0 24 24", fill: "currentColor"
+    }, React.createElement("path", { fillRule: "evenodd", clipRule: "evenodd", d: "M14.25 1c.41 0 .75.34.75.75V3h5.25c.41 0 .75.34.75.75v.5c0 .41-.34.75-.75.75H3.75A.75.75 0 0 1 3 4.25v-.5c0-.41.34-.75.75-.75H9V1.75c0-.41.34-.75.75-.75h4.5Z" }));
+}
 
 function registerKeybind(id, keys, callback) {
     unregisterKeybind(id);
