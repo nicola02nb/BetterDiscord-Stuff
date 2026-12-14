@@ -1,7 +1,7 @@
 /**
  * @name CompleteDiscordQuest
  * @description A plugin that completes you multiple discord quests in background simultaneously.
- * @version 1.7.19
+ * @version 1.7.20
  * @author nicola02nb
  * @invite hFuY8DfDGK
  * @authorLink https://github.com/nicola02nb
@@ -29,6 +29,8 @@ const config = {
         { type: "switch", id: "hasAcceptedToUsePlugin", name: "Issue Consent", note: "Set by the warning popup. If disabled, quest completion will not run.", value: false },
         { type: "switch", id: "completeQuestsSequentially", name: "Complete Quests Sequentially", note: "Whether to complete quests one at a time.", value: true, disabled: false },
         { type: "switch", id: "showQuestsButtonBadges", name: "Show Quests Badges", note: "Whether to show badges on the quests button.", value: true },
+        { type: "switch", id: "pauseWhenPlayingRealGame", name: "Pause Game Quests While Playing", note: "Pause Play On Desktop quests while a real game is running so your game status is not overwritten.", value: false },
+        { type: "switch", id: "notifyOnQuestComplete", name: "Notify On Quest Complete", note: "Show a notification when a quest finishes and is ready to claim.", value: true },
         {
             type: "category", id: "questTypeFilters", name: "Quest Type Filters", collapsible: true, shown: false, settings: [
                 { type: "switch", id: "farmVideos", name: "Videos", note: "Whether to farm video quests automatically.", value: true },
@@ -119,6 +121,7 @@ module.exports = class BasePlugin {
 
         this.handleUpdateQuests = this.updateQuests.bind(this);
         this.handleStreamingChange = this.onStreamingChange.bind(this);
+        this.handleRunningGamesChange = this.onRunningGamesChange.bind(this);
 
         this.completingQuests = new Map();
         this.fakeGames = new Map();
@@ -127,9 +130,12 @@ module.exports = class BasePlugin {
         this.enrollingQuests = new Set();
         this.ignoredQuests = new Set();
         this.stalledStreamQuests = new Set();
+        this.notifiedCompletedQuests = new Set();
         this.running = false;
         this.navigationHistory = null;
         this.unlistenHistory = null;
+        this.origGetRunningGames = null;
+        this.wasPlayingRealGame = false;
         this.wasStreaming = false;
         this.lastStreamViewerCount = 0;
     }
@@ -165,6 +171,8 @@ module.exports = class BasePlugin {
                         break;
                     case "questMenuFilter":
                         this.syncQuestMenuSort(this.navigationHistory?.location, true);
+                        break;
+                    case "notifyOnQuestComplete":
                         break;
                     default:
                         this.updateQuests();
@@ -367,6 +375,7 @@ module.exports = class BasePlugin {
             .quest-button svg:has(> [mask^="url(#svg-mask-panel-button)"]) { display: none; }`);
 
         try {
+            this.origGetRunningGames = RunningGameStore?.getRunningGames?.bind(RunningGameStore) ?? null;
             if (RunningGameStore) Patcher.instead(this.meta.name, RunningGameStore, "getRunningGames", (_, _args, originalFunction) => {
                 try {
                     if (this.fakeGames.size > 0) {
@@ -439,6 +448,9 @@ module.exports = class BasePlugin {
         } else {
             Logger.warn(this.meta.name, "Could not find Discord navigation history; quest menu sorting is unavailable.");
         }
+
+        this.wasPlayingRealGame = this.hasRealRunningGame();
+        RunningGameStore?.addChangeListener?.(this.handleRunningGamesChange);
 
         const activeStream = ApplicationStreamingStore?.getCurrentUserActiveStream?.();
         this.wasStreaming = Boolean(activeStream);
@@ -514,6 +526,33 @@ module.exports = class BasePlugin {
         });
     }
 
+    hasRealRunningGame() {
+        if (!RunningGameStore) return false;
+        const fn = this.origGetRunningGames ?? RunningGameStore.getRunningGames?.bind(RunningGameStore);
+        if (typeof fn !== "function") return false;
+        try {
+            const games = fn();
+            if (!Array.isArray(games)) return false;
+            const fakes = [...this.fakeGames.values()];
+            return games.some(g => g && !fakes.some(f => f === g || (f.pid === g.pid && f.id === g.id)));
+        } catch {
+            return false;
+        }
+    }
+
+    onRunningGamesChange() {
+        if (!this.running) return;
+        const hasRealGame = this.hasRealRunningGame();
+        if (hasRealGame === this.wasPlayingRealGame) return;
+        this.wasPlayingRealGame = hasRealGame;
+        if (!this.settings.pauseWhenPlayingRealGame) return;
+        if (hasRealGame) {
+            this.updateQuests();
+        } else {
+            this.scheduleQuestUpdate();
+        }
+    }
+
     onStreamingChange() {
         if (!this.running) return;
         const activeStream = ApplicationStreamingStore?.getCurrentUserActiveStream?.();
@@ -534,6 +573,26 @@ module.exports = class BasePlugin {
         }
     }
 
+    notifyQuestCompleted(quest) {
+        if (!this.settings.notifyOnQuestComplete || !quest || this.notifiedCompletedQuests.has(quest.id)) return;
+        this.notifiedCompletedQuests.add(quest.id);
+        const questName = quest.config?.messages?.questName ?? quest.id;
+        const actions = typeof this.navigationHistory?.push === "function" ? [{
+            label: "Open Quests",
+            onClick: () => this.navigationHistory?.push?.("/quest-home")
+        }] : undefined;
+        if (typeof UI.showNotification === "function") {
+            UI.showNotification({
+                title: "Quest Completed!",
+                content: `${questName} is ready to claim.`,
+                type: "success",
+                ...(actions ? { actions } : {})
+            });
+        } else {
+            UI.showToast?.(`[${this.meta.name}] ${questName} is ready to claim!`, { type: "success", timeout: 8000 });
+        }
+    }
+
     stop() {
         this.running = false;
         this.generation = (this.generation ?? 0) + 1;
@@ -541,9 +600,13 @@ module.exports = class BasePlugin {
         this.unlistenHistory?.();
         this.unlistenHistory = null;
         this.navigationHistory = null;
+        RunningGameStore?.removeChangeListener?.(this.handleRunningGamesChange);
         ApplicationStreamingStore?.removeChangeListener?.(this.handleStreamingChange);
+        this.origGetRunningGames = null;
+        this.wasPlayingRealGame = false;
         this.wasStreaming = false;
         this.lastStreamViewerCount = 0;
+        this.notifiedCompletedQuests.clear();
         QuestsStore?.removeChangeListener(this.handleUpdateQuests);
         this.stopAllFarming();
         Patcher.unpatchAll(this.meta.name);
@@ -575,7 +638,7 @@ module.exports = class BasePlugin {
         const tasks = (quest?.config?.taskConfig ?? quest?.config?.taskConfigV2)?.tasks;
         return Object.keys(taskSettings).find(name => {
             if (!tasks?.[name] || !this.settings[taskSettings[name]]) return false;
-            if (name === "PLAY_ON_DESKTOP" && !RunningGameStore) return false;
+            if (name === "PLAY_ON_DESKTOP" && (!RunningGameStore || (this.settings.pauseWhenPlayingRealGame && this.hasRealRunningGame()))) return false;
             if (name === "STREAM_ON_DESKTOP" && !ApplicationStreamingStore) return false;
             return name.startsWith("WATCH_VIDEO") || typeof DiscordNative !== "undefined";
         });
@@ -608,7 +671,7 @@ module.exports = class BasePlugin {
             const completable = available.filter(q => q.userStatus?.enrolledAt && !q.userStatus?.completedAt);
             for (const [id, job] of this.jobs) {
                 const quest = completable.find(q => q.id === id);
-                if (!quest || !this.isQuestEligibleForFarming(quest) || !this.settings[taskSettings[job.taskName]]) {
+                if (!quest || !this.isQuestEligibleForFarming(quest) || !this.isJobActive(job)) {
                     this.finishJob(job);
                 }
             }
@@ -663,7 +726,9 @@ module.exports = class BasePlugin {
 
     isJobActive(job) {
         return this.running && this.settings.hasAcceptedToUsePlugin
-            && this.settings[taskSettings[job.taskName]] && this.jobs.get(job.quest.id) === job;
+            && this.settings[taskSettings[job.taskName]]
+            && !(job.taskName === "PLAY_ON_DESKTOP" && this.settings.pauseWhenPlayingRealGame && this.hasRealRunningGame())
+            && this.jobs.get(job.quest.id) === job;
     }
 
     finishJob(job, ignore = false) {
@@ -713,7 +778,10 @@ module.exports = class BasePlugin {
             const status = event.userStatus ?? event.user_status;
             const progress = Number(status?.progress?.[job.taskName]?.value ?? status?.streamProgressSeconds);
             if (progress > lastProgress) { lastProgress = progress; lastUpdate = Date.now(); }
-            if (status?.completedAt || status?.completed_at || progress >= target) this.finishJob(job, true);
+            if (status?.completedAt || status?.completed_at || progress >= target) {
+                this.notifyQuestCompleted(job.quest);
+                this.finishJob(job, true);
+            }
         };
         DiscordModules.subscribe("QUESTS_SEND_HEARTBEAT_SUCCESS", onHeartbeat);
         job.cleanups.add(() => DiscordModules.unsubscribe("QUESTS_SEND_HEARTBEAT_SUCCESS", onHeartbeat));
@@ -767,6 +835,7 @@ module.exports = class BasePlugin {
                     if (completed) break;
                 }
                 if (!completed && !await this.requestForJob(job, "post", `/quests/${quest.id}/video-progress`, { timestamp: target })) return;
+                this.notifyQuestCompleted(quest);
                 this.finishJob(job, true);
             } else if (taskName === "PLAY_ON_DESKTOP") {
                 const res = await this.requestForJob(job, "get", `/applications/public?application_ids=${applicationId}`);
@@ -808,6 +877,7 @@ module.exports = class BasePlugin {
                     if (!Number.isFinite(progress)) throw new Error("Discord returned no activity progress.");
                     if (progress >= target) {
                         if (!await this.requestForJob(job, "post", `/quests/${quest.id}/heartbeat`, { stream_key: streamKey, terminal: true })) return;
+                        this.notifyQuestCompleted(quest);
                         this.finishJob(job, true);
                         break;
                     }
